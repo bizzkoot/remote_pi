@@ -2419,6 +2419,34 @@ describe("user_input mirroring", () => {
       delta: "hi",
     });
   });
+
+  test("text reaches an owner that attaches after a terminal-typed turn started", async () => {
+    // Terminal input while NO owner is attached: the turn id must still be
+    // seeded, otherwise the app that attaches mid-turn gets the tool cards
+    // (gated on _anyPeerActive only) but never the assistant text.
+    const h = captureEventHarness();
+    h.handler("input")({ type: "input", text: "ola do terminal", source: "interactive" });
+    h.handler("agent_start")({});
+
+    await _pairForTest("peer-late");
+
+    const sendsBefore = relayRef.current!.send.mock.calls.length;
+    h.handler("message_update")({
+      type: "message_update",
+      message: {},
+      assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "resposta", partial: {} },
+    });
+    h.handler("agent_end")({});
+
+    const sent = relayRef.current!.send.mock.calls.slice(sendsBefore).map((c) => c[0] as string);
+    const chunks = sent.map(decodeSentCt).filter((d) => d.inner.type === "agent_chunk");
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]!.inner).toMatchObject({ type: "agent_chunk", delta: "resposta" });
+
+    const dones = sent.map(decodeSentCt).filter((d) => d.inner.type === "agent_done");
+    expect(dones).toHaveLength(1);
+    expect(dones[0]!.inner["in_reply_to"]).toBe(chunks[0]!.inner["in_reply_to"]);
+  });
 });
 
 // ── tool visibility (tool_execution_start → tool_request) ─────────────────────

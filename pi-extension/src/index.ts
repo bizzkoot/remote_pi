@@ -2130,10 +2130,12 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
       void _handleControl(event.text.slice(CTRL_PREFIX.length).trim());
       return { action: "handled" } as const;
     }
-    if (!_anyPeerActive()) return;
     if (event.source === "extension") return;
     const turnId = `local_${randomUUID()}`;
+    // Seed BEFORE the peer check: an owner that attaches mid-turn must still
+    // get the assistant text, and chunks/agent_done are gated on the turn id.
     _currentTurnId = turnId;
+    if (!_anyPeerActive()) return undefined;
     _broadcastToActive({ type: "user_input", id: turnId, text: event.text });
     return undefined;
   });
@@ -2173,6 +2175,9 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   pi.on("agent_start", () => {
     _agentRunActive = true;
     _agentRunGeneration += 1;
+    // A turn can start without an `input` event we seeded (auto-continuation,
+    // RPC). Seed a fallback id so its text still has a target.
+    if (_currentTurnId === null) _currentTurnId = `local_${randomUUID()}`;
   });
 
   pi.on("message_start", (event) => {
@@ -2252,9 +2257,12 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   pi.on("agent_end", () => {
     // Buffer is fed by `message_end`; here we only finalize the outbound
     // turn signal to every connected owner. No buffer mutation.
-    if (_anyPeerActive() && _currentTurnId) {
-      _broadcastToActive({ type: "agent_done", in_reply_to: _currentTurnId });
-      _currentTurnId = null;
+    const endedTurnId = _currentTurnId;
+    // Clear even with no owner attached — the input hook seeds ids regardless
+    // of who is listening, so a stale id would leak into the next turn.
+    _currentTurnId = null;
+    if (_anyPeerActive() && endedTurnId) {
+      _broadcastToActive({ type: "agent_done", in_reply_to: endedTurnId });
     }
     _flushPendingReceivedImagePreviews();
     _lastConsumedSteerText = null;
