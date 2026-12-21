@@ -14,7 +14,7 @@ const CONFIG_FILE = path.join(CONFIG_DIR, "config.json");
  */
 export const kDefaultRelayUrl = "https://relay-rp1.jacobmoura.work";
 
-export type RemotePiConfig = { relay?: string };
+export type RemotePiConfig = { relay?: string; allowed_roots?: string[] };
 
 export function loadConfig(): RemotePiConfig {
   try {

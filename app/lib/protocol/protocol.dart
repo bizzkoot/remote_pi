@@ -596,7 +596,9 @@ enum ActionName {
   sessionNew('session_new'),
   sessionCompact('session_compact'),
   modelSet('model_set'),
-  thinkingSet('thinking_set');
+  thinkingSet('thinking_set'),
+  foldersList('folders_list'),
+  sessionOpenFolder('session_open_folder');
 
   final String wire;
   const ActionName(this.wire);
@@ -751,6 +753,34 @@ class ListModels extends ClientMessage {
   Map<String, dynamic> toJson() => {'type': 'list_models', 'id': id};
 }
 
+class FoldersList extends ClientMessage {
+  final String id;
+  final String? path;
+  FoldersList({required this.id, this.path});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'folders_list',
+    'id': id,
+    if (path != null) 'path': path,
+  };
+}
+
+class SessionOpenFolder extends ClientMessage {
+  final String id;
+  final String cwd;
+  final String? name;
+  SessionOpenFolder({required this.id, required this.cwd, this.name});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'session_open_folder',
+    'id': id,
+    'cwd': cwd,
+    if (name != null) 'name': name,
+  };
+}
+
 // --- ServerMessage (extension → app) ---
 // 1 pairing = 1 session: no session_id on any message.
 // Sealed: all subtypes in this file — switch exhaustiveness enforced by compiler.
@@ -787,6 +817,7 @@ sealed class ServerMessage {
       'action_ok' => ActionOk.fromJson(json),
       'action_error' => ActionError.fromJson(json),
       'models_list' => ModelsList.fromJson(json),
+      'folders_list_result' => FoldersListResult.fromJson(json),
       // Plan/57 — interactive extension prompt (ask_user via pi-ask). Mirrors
       // the SDK's extension_ui_request RPC contract; optional `ask` envelope
       // carries pi-ask's full question so the app renders multi/preview/notes.
@@ -1356,6 +1387,43 @@ class ModelsList extends ServerMessage {
       inReplyTo: j['in_reply_to'] as String,
       models: list,
       current: cur is Map<String, dynamic> ? WireModel.fromJson(cur) : null,
+    );
+  }
+}
+
+class FolderEntry {
+  final String name;
+  final String path;
+
+  const FolderEntry({required this.name, required this.path});
+
+  factory FolderEntry.fromJson(Map<String, dynamic> j) => FolderEntry(
+    name: j['name'] as String,
+    path: j['path'] as String,
+  );
+
+  Map<String, dynamic> toJson() => {'name': name, 'path': path};
+}
+
+class FoldersListResult extends ServerMessage {
+  final String inReplyTo;
+  final String? path;
+  final List<FolderEntry> entries;
+
+  FoldersListResult({
+    required this.inReplyTo,
+    this.path,
+    required this.entries,
+  });
+
+  factory FoldersListResult.fromJson(Map<String, dynamic> j) {
+    final list = (j['entries'] as List<dynamic>? ?? const <dynamic>[])
+        .map((e) => FolderEntry.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return FoldersListResult(
+      inReplyTo: j['in_reply_to'] as String,
+      path: j['path'] as String?,
+      entries: list,
     );
   }
 }

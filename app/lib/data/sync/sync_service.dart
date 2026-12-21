@@ -92,6 +92,7 @@ class SyncService extends Service {
   // cancelled on echo, user-cancel, session switch, and dispose.
   final Duration pendingSendTimeout;
   final Map<String, Timer> _pendingSendTimers = {};
+  final Map<String, Completer<dynamic>> _pendingFolderActions = {};
 
   SyncService(
     this._conn,
@@ -381,6 +382,49 @@ class SyncService extends Service {
     ch.send(SessionSync(id: _newId()));
   }
 
+  /// Request the list of allowed roots (`path: null`) or subdirectories
+  /// inside `path` from the host Pi.
+  Future<FoldersListResult> listFolders({
+    String? path,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final ch = _conn.channel;
+    if (ch == null) {
+      throw StateError('offline');
+    }
+    final id = _newId();
+    final completer = Completer<dynamic>();
+    _pendingFolderActions[id] = completer;
+    try {
+      await ch.send(FoldersList(id: id, path: path));
+      final result = await completer.future.timeout(timeout);
+      return result as FoldersListResult;
+    } finally {
+      _pendingFolderActions.remove(id);
+    }
+  }
+
+  /// Ask the host Pi to open a new session in [cwd].
+  Future<void> openFolderSession(
+    String cwd, {
+    String? name,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final ch = _conn.channel;
+    if (ch == null) {
+      throw StateError('offline');
+    }
+    final id = _newId();
+    final completer = Completer<dynamic>();
+    _pendingFolderActions[id] = completer;
+    try {
+      await ch.send(SessionOpenFolder(id: id, cwd: cwd, name: name));
+      await completer.future.timeout(timeout);
+    } finally {
+      _pendingFolderActions.remove(id);
+    }
+  }
+
   /// Plan/28 — `session_new` acked: wipe the active session's rows + index.
   Future<void> clearActiveSession() async {
     final epk = _activeEpk;
@@ -655,10 +699,21 @@ class SyncService extends Service {
       case Pong():
       case PairOk():
       case PairError():
-      case ActionOk():
-      case ActionError():
       case ModelsList():
         break;
+      case ActionOk(:final inReplyTo):
+        final c = _pendingFolderActions.remove(inReplyTo);
+        if (c != null && !c.isCompleted) c.complete(null);
+      case ActionError(:final inReplyTo, :final error):
+        final c = _pendingFolderActions.remove(inReplyTo);
+        if (c != null && !c.isCompleted) {
+          c.completeError(
+            StateError(error.isEmpty ? 'action failed' : error),
+          );
+        }
+      case FoldersListResult(:final inReplyTo):
+        final c = _pendingFolderActions.remove(inReplyTo);
+        if (c != null && !c.isCompleted) c.complete(msg);
     }
   }
 

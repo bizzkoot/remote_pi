@@ -207,7 +207,10 @@ export type ClientMessage =
   // advances the stop-and-wait stream one chunk at a time.
   | { type: "file_request"; id: string; path: string; offset?: number }
   | { type: "file_ack"; id: string; target_id: string; seq: number }
-  | { type: "file_cancel"; id: string; target_id: string };
+  | { type: "file_cancel"; id: string; target_id: string }
+  // Remote folder browsing & opening a new daemon session in an allowed root.
+  | { type: "folders_list"; id: string; path?: string }
+  | { type: "session_open_folder"; id: string; cwd: string; name?: string };
 
 /**
  * Plan/30 — one inline image attachment on a `user_message`. Mirrors the
@@ -356,7 +359,14 @@ export type ServerMessage =
     }
   | { type: "file_chunk"; id: string; seq: number; data: string }
   | { type: "file_end"; id: string; seq: number; sha256: string }
-  | { type: "file_error"; id: string; reason: FileErrorReason };
+  | { type: "file_error"; id: string; reason: FileErrorReason }
+  // Remote folder browsing result.
+  | {
+      type: "folders_list_result";
+      in_reply_to: string;
+      path: string | null;
+      entries: { name: string; path: string }[];
+    };
 
 /** Plan/73 — why a `file_request` failed. Closed union: both sides switch on it. */
 export type FileErrorReason =
@@ -376,7 +386,9 @@ export type ActionName =
   | "session_new"
   | "session_compact"
   | "model_set"
-  | "thinking_set";
+  | "thinking_set"
+  | "folders_list"
+  | "session_open_folder";
 
 /**
  * Plan/28 — Mirror of the SDK's `ThinkingLevel` (defined in

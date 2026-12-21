@@ -95,6 +95,13 @@ import {
 } from "./session/global_config.js";
 import { acquireCwdLock, type AcquiredLock } from "./session/cwd_lock.js";
 import { FileServer } from "./files/serve.js";
+import {
+  addAllowedRoot,
+  assertAllowedPath,
+  getAllowedRoots,
+  listSubdirectories,
+  removeAllowedRoot,
+} from "./folders/allowlist.js";
 import { addDaemon, listDaemons, removeDaemon } from "./daemon/registry.js";
 import { callSupervisor, supervisorOnline, SupervisorOfflineError } from "./daemon/client.js";
 import type { ControlRequest, DaemonInfo } from "./daemon/control_protocol.js";
@@ -2512,6 +2519,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
         "config",
         "peers",  // plan/25 Wave D — local + cross-PC inventory
         "create", "remove", "daemons",  // daemon registry (plan/26 W1)
+        "allow-root",
         // Fleet ops use the `daemon` prefix so `/remote-pi stop` keeps
         // meaning "stop this local Pi" — the local UX shipped in plan/25.
         "daemon start", "daemon stop", "daemon restart",
@@ -2540,6 +2548,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
       else if (sub.startsWith("create"))         { await _cmdCreate(sub.slice("create".length).trim(), ctx); }
       else if (sub.startsWith("remove"))         { await _cmdRemove(sub.slice("remove".length).trim(), ctx); }
       else if (sub === "daemons")                { await _cmdDaemonsList(ctx); }
+      else if (sub === "allow-root" || sub.startsWith("allow-root ")) { _cmdAllowRoot(sub.slice("allow-root".length).trim(), ctx); }
       else if (sub === "daemon start" || sub.startsWith("daemon start "))     { await _cmdDaemonStart(ctx, sub.slice("daemon start".length).trim() || undefined); }
       else if (sub === "daemon stop" || sub.startsWith("daemon stop "))       { await _cmdDaemonStop(ctx, sub.slice("daemon stop".length).trim() || undefined); }
       else if (sub === "daemon restart" || sub.startsWith("daemon restart ")) { await _cmdDaemonRestart(ctx, sub.slice("daemon restart".length).trim() || undefined); }
@@ -2585,6 +2594,10 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   pi.registerCommand("remote-pi remove", {
     description: "Stop + unregister a daemon by id (local config is preserved)",
     handler: async (args, ctx) => { _lastCtx = ctx; await _cmdRemove(args.trim(), ctx); },
+  });
+  pi.registerCommand("remote-pi allow-root", {
+    description: "Manage allowed roots for remote folder browsing: <path> | list | remove <path>",
+    handler: async (args, ctx) => { _lastCtx = ctx; _cmdAllowRoot(args.trim(), ctx); },
   });
 
   // Fleet ops via the supervisor (plan/26 W2). `/remote-pi stop` stays as
@@ -3481,6 +3494,51 @@ async function _cmdRelay(arg: string, ctx: ExtensionContext): Promise<void> {
  *     on an existing daemon is idempotent at this layer; the registry
  *     itself rejects duplicate cwds.
  */
+function _cmdAllowRoot(arg: string, ctx: Pick<ExtensionContext, "ui">): void {
+  const trimmed = arg.trim();
+  if (!trimmed || trimmed === "list") {
+    const roots = getAllowedRoots();
+    if (roots.length === 0) {
+      ctx.ui.notify(
+        "[remote-pi] No allowed roots configured. Use /remote-pi allow-root <path> to add one.",
+        "info",
+      );
+      return;
+    }
+    ctx.ui.notify(
+      `[remote-pi] Allowed roots (${roots.length}):\n${roots.map((r) => `  - ${r}`).join("\n")}`,
+      "info",
+    );
+    return;
+  }
+
+  if (trimmed === "remove" || trimmed.startsWith("remove ")) {
+    const target = trimmed.slice("remove".length).trim();
+    if (!target) {
+      ctx.ui.notify("[remote-pi] Usage: /remote-pi allow-root remove <path>", "warning");
+      return;
+    }
+    try {
+      const res = removeAllowedRoot(target);
+      if (res.removed) {
+        ctx.ui.notify(`[remote-pi] Removed allowed root: ${res.root}`, "info");
+      } else {
+        ctx.ui.notify(`[remote-pi] Root not found in allowlist: ${res.root}`, "warning");
+      }
+    } catch (err) {
+      ctx.ui.notify(`[remote-pi] allow-root remove failed: ${String(err)}`, "error");
+    }
+    return;
+  }
+
+  try {
+    const canonical = addAllowedRoot(trimmed);
+    ctx.ui.notify(`[remote-pi] Added allowed root: ${canonical}`, "info");
+  } catch (err) {
+    ctx.ui.notify(`[remote-pi] allow-root failed: ${String(err)}`, "error");
+  }
+}
+
 async function _cmdCreate(arg: string, ctx: Pick<ExtensionContext, "ui">): Promise<void> {
   // Parse `[cwd] [--name "value with spaces" | --name word]` in any order.
   // The first non-flag token is the cwd; the rest of the line after
@@ -4662,6 +4720,55 @@ export function _routeClientMessageFrom(
         msg,
       );
       break;
+    case "folders_list": {
+      try {
+        const result = listSubdirectories(msg.path, getAllowedRoots());
+        sender.send({
+          type: "folders_list_result",
+          in_reply_to: msg.id,
+          path: result.path,
+          entries: result.entries,
+        });
+      } catch (err) {
+        sender.send({
+          type: "action_error",
+          in_reply_to: msg.id,
+          action: "folders_list",
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      break;
+    }
+    case "session_open_folder": {
+      void (async () => {
+        try {
+          const resolvedCwd = assertAllowedPath(msg.cwd, getAllowedRoots());
+          const existing = listDaemons().find((d) => d.cwd === resolvedCwd);
+          const id = existing
+            ? existing.id
+            : addDaemon(resolvedCwd, msg.name).id;
+          await callSupervisor({ op: "start", id });
+          sender.send({
+            type: "action_ok",
+            in_reply_to: msg.id,
+            action: "session_open_folder",
+          });
+        } catch (err) {
+          const error = err instanceof SupervisorOfflineError
+            ? "Daemon registered, but the supervisor is offline. Start pi-supervisord or run `remote-pi install`."
+            : err instanceof Error
+              ? err.message
+              : String(err);
+          sender.send({
+            type: "action_error",
+            in_reply_to: msg.id,
+            action: "session_open_folder",
+            error,
+          });
+        }
+      })();
+      break;
+    }
   }
 }
 

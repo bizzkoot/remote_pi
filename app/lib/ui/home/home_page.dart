@@ -6,6 +6,7 @@ import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/home/states/home_state.dart';
 import 'package:app/ui/settings/settings_sheet.dart';
 import 'package:app/ui/home/viewmodels/home_viewmodel.dart';
+import 'package:app/ui/home/widgets/open_folder_sheet.dart';
 import 'package:app/ui/home/widgets/widgets.dart';
 import 'package:app/ui/update/widgets/update_banner.dart';
 import 'package:flutter/material.dart';
@@ -95,6 +96,12 @@ class HomePage extends StatelessWidget {
       toolbarHeight: 56,
       automaticallyImplyLeading: false,
       actions: [
+        if (state is HomeList)
+          IconButton(
+            tooltip: 'Open folder',
+            icon: Icon(LucideIcons.folderPlus, color: colors.muted2),
+            onPressed: () => showOpenFolderSheet(context),
+          ),
         IconButton(
           tooltip: 'Settings',
           icon: Icon(LucideIcons.settings, color: colors.muted2),
