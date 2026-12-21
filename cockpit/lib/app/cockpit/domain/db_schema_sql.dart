@@ -79,6 +79,8 @@ String dbSchemaSql(DbEngine engine, {String? table, String? schema}) {
     case DbEngine.redis:
     case DbEngine.mongo:
     case DbEngine.neo4j:
+    case DbEngine.ladybug:
+    case DbEngine.grafeo:
       throw const DbQueryException(
         'unsupported_engine',
         'Schema introspection is SQL-only.',
