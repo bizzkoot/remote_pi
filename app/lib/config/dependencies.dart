@@ -31,6 +31,7 @@ import 'package:app/routing/adaptive.dart';
 import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
 import 'package:app/ui/chat/quick_actions/viewmodels/quick_actions_viewmodel.dart';
 import 'package:app/ui/chat/viewmodels/chat_viewmodel.dart';
+import 'package:app/ui/chat/viewmodels/file_download_viewmodel.dart';
 import 'package:app/ui/chat/voice/viewmodels/voice_input_viewmodel.dart';
 import 'package:app/ui/core/viewmodel/viewmodel.dart';
 import 'package:app/ui/home/viewmodels/home_viewmodel.dart';
@@ -137,6 +138,10 @@ Future<void> setupDependencies() async {
       _injector.get<Preferences>(),
       _injector.get<PairingStorage>(),
     ),
+  );
+  // Plan/73 — download de arquivo do Mac (frame stream efêmero, sem Hive).
+  _injector.addViewModel<FileDownloadViewModel>(
+    () => FileDownloadViewModel(() => _injector.get<ConnectionManager>().channel),
   );
   _injector.addViewModel<HomeViewModel>(
     () => HomeViewModel(

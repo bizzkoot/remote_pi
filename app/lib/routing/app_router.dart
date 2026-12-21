@@ -8,6 +8,7 @@ import 'package:app/routing/adaptive.dart';
 import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
 import 'package:app/ui/chat/chat_page.dart';
 import 'package:app/ui/chat/viewmodels/chat_viewmodel.dart';
+import 'package:app/ui/chat/viewmodels/file_download_viewmodel.dart';
 import 'package:app/ui/chat/voice/viewmodels/voice_input_viewmodel.dart';
 import 'package:app/ui/chat/widgets/detail_placeholder.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -359,6 +360,7 @@ GoRouter buildRouter(
               ViewmodelProvider<ChatViewModel>(),
               ViewmodelProvider<VoiceInputViewModel>(),
               ViewmodelProvider<AttachmentViewModel>(),
+              ViewmodelProvider<FileDownloadViewModel>(),
             ],
             child: ChatPage(
               initialTitle: initialTitle,
@@ -399,6 +401,7 @@ class _DetailPane extends StatelessWidget {
         ViewmodelProvider<ChatViewModel>(),
         ViewmodelProvider<VoiceInputViewModel>(),
         ViewmodelProvider<AttachmentViewModel>(),
+        ViewmodelProvider<FileDownloadViewModel>(),
       ],
       child: ChatPage(
         initialTitle: sel.current!.title,

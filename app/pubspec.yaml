@@ -86,6 +86,14 @@ dependencies:
   # against the release manifest's semver.
   package_info_plus: ^8.0.0
 
+  # Plan 73 — app-support dir where an in-flight download keeps its `.part`
+  # (resume across reconnect/restart).
+  path_provider: ^2.1.5
+
+  # Plan 73 — streaming sha256 of the `.part` against `file_meta.sha256`.
+  # Already transitive; pinned here because it is now a direct import.
+  crypto: ^3.0.6
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

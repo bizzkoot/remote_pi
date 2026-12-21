@@ -24,10 +24,12 @@ class PeerChannelError implements Exception {
   String toString() => 'PeerChannelError: $message';
 }
 
-class PlainPeerChannel implements IChannel, IControlLink {
+class PlainPeerChannel implements IChannel, IControlLink, IFileLink {
   final PeerTransport _transport;
 
   final _controller = StreamController<ServerMessage>.broadcast();
+  // Plan/73 — frames `file_*` vão pra cá, fora do stream de ServerMessage.
+  final _fileController = StreamController<FileFrame>.broadcast();
   bool _started = false;
   bool _closed = false;
 
@@ -37,6 +39,9 @@ class PlainPeerChannel implements IChannel, IControlLink {
   //      supports raw control frames (production: WsTransport). For
   //      non-WS transports (tests / in-memory), returns an empty stream
   //      and silently drops outbound control frames.
+  @override
+  Stream<FileFrame> get fileFrames => _fileController.stream;
+
   @override
   Stream<ControlInbound> get controlFrames {
     final t = _transport;
@@ -83,6 +88,7 @@ class PlainPeerChannel implements IChannel, IControlLink {
     _closed = true;
     await _transport.close();
     if (!_controller.isClosed) await _controller.close();
+    if (!_fileController.isClosed) await _fileController.close();
   }
 
   Future<void> _receiveLoop() async {
@@ -98,7 +104,15 @@ class PlainPeerChannel implements IChannel, IControlLink {
 
   void _handleFrame(Uint8List bytes) {
     try {
-      final msg = decodeServer(utf8.decode(bytes));
+      final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      // Plan/73 — file frames saem antes do decode de ServerMessage: não
+      // podem entrar no stream que o sync_service persiste no Hive.
+      final fileFrame = FileFrame.tryFromJson(json);
+      if (fileFrame != null) {
+        if (!_fileController.isClosed) _fileController.add(fileFrame);
+        return;
+      }
+      final msg = ServerMessage.fromJson(json);
       if (!_controller.isClosed) _controller.add(msg);
     } on UnsupportedTypeException {
       // Forward-compat: surface unknown server types as ErrorMessage.

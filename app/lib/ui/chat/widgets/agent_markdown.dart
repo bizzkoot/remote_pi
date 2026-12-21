@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:app/ui/chat/viewmodels/file_download_viewmodel.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -43,8 +45,38 @@ class AgentMarkdown extends StatelessWidget {
     return selectable ? SelectionArea(child: markdown) : markdown;
   }
 
+  /// Plan/73 — um link `file://` ou um caminho absoluto POSIX aponta pra um
+  /// arquivo no Mac: vira download em vez de abrir o navegador.
+  static String? localPathFromLink(String url) {
+    if (url.startsWith('file://')) {
+      final uri = Uri.tryParse(url);
+      if (uri == null) return null;
+      try {
+        return uri.toFilePath();
+      } catch (_) {
+        return null;
+      }
+    }
+    // `//host/x` é URL protocol-relative, não caminho.
+    if (url.startsWith('/') && !url.startsWith('//')) return url;
+    return null;
+  }
+
   static Future<void> _openLink(BuildContext context, String url) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
+
+    final localPath = localPathFromLink(url);
+    if (localPath != null) {
+      try {
+        await context.read<FileDownloadViewModel>().download(localPath);
+      } catch (_) {
+        messenger?.showSnackBar(
+          SnackBar(content: Text("Couldn't download $url")),
+        );
+      }
+      return;
+    }
+
     final uri = Uri.tryParse(url);
     if (uri == null) return;
     try {

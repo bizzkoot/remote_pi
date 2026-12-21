@@ -15,3 +15,10 @@ abstract class IControlLink {
   Stream<ControlInbound> get controlFrames;
   void sendControl(Map<String, dynamic> json);
 }
+
+/// Plan/73 — canal paralelo pros frames `file_*` (download de arquivo do Mac).
+/// Efêmero de propósito: não é [ServerMessage] e nunca chega ao caminho de
+/// persistência (`sync_service` → Hive).
+abstract class IFileLink {
+  Stream<FileFrame> get fileFrames;
+}

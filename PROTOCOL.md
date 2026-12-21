@@ -315,6 +315,59 @@ aceito nesta fatia por usar imagem comprimida (~150–400 KB). Histórico/
 
 ---
 
+## Arquivos (plan/73)
+
+Baixar pro telefone um arquivo que existe **no disco do Mac** (ex.: um APK de
+build local) sem URL pública. O agente imprime um link `file://` (ou caminho
+absoluto); o app pede o arquivo ao Pi-extension pela sessão ativa; os bytes
+atravessam o relay em chunks; o app grava em **Downloads**.
+
+O relay **não muda**: tudo viaja dentro do `ct` opaco que já existe.
+
+### Wire
+
+```jsonc
+// app → Pi-extension
+{ "type": "file_request", "id": "fq-1", "path": "build/app/outputs/flutter-apk/app-debug.apk", "offset": 0 }
+{ "type": "file_ack",     "id": "fq-2", "target_id": "fq-1", "seq": 12 }
+{ "type": "file_cancel",  "id": "fq-3", "target_id": "fq-1" }
+
+// Pi-extension → app (só o owner que pediu)
+{ "type": "file_meta",  "id": "fq-1", "name": "app-debug.apk", "size": 104857600,
+  "sha256": "…", "chunk_bytes": 1572864, "offset": 0 }
+{ "type": "file_chunk", "id": "fq-1", "seq": 0, "data": "<base64>" }
+{ "type": "file_end",   "id": "fq-1", "seq": 66, "sha256": "…" }
+{ "type": "file_error", "id": "fq-1", "reason": "not_found|outside_cwd|is_dir|too_large|io_error|sha_mismatch" }
+```
+
+### Semântica
+
+- `id` de toda resposta === `file_request.id`; `file_ack`/`file_cancel` levam
+  `target_id` = id do pedido.
+- `offset` (opcional, default 0) = byte inicial da leitura; `file_meta.offset`
+  ecoa o offset efetivo. `seq` começa em 0 por pedido, +1 por chunk,
+  independente do `offset`.
+- **Sandbox**: o `path` resolve contra o cwd da room e o alvo (após
+  `realpath`) precisa ficar dentro dele. `..`, symlink que escapa e caminho
+  absoluto fora do cwd → `outside_cwd`. É a única autorização; não há prompt no
+  Mac. Arquivo > 1 GiB → `too_large`.
+- **Stop-and-wait**: o Pi manda **um** `file_chunk` e espera `file_ack` com o
+  mesmo `seq` antes de mandar o próximo (1 chunk em voo, 1 frame na fila). Sem
+  ack em 60 s → `io_error`.
+- **Retomada**: o app mantém `<id>.part` e re-pede com `offset` = tamanho do
+  `.part`. O `sha256` de `file_meta` é do arquivo **inteiro** e só é conferido
+  no `file_end`.
+- **Chunk**: 1.5 MiB (`1572864`, múltiplo de 3 → base64 limpo) fica sob o teto
+  de 4 MiB por frame do `ct` (`relay/src/protocol/outer.rs`).
+- **Efêmero**: frames `file_*` não entram em `session_sync`, histórico nem no
+  Hive do app — são streaming, não conversa.
+- Um pedido em voo por sessão; `file_request` concorrente → `file_error`.
+- Custo: double-base64 (~+78% no fio; ~178 MB para um APK de 100 MB). Canal
+  binário (`Message::Binary`, hoje descartado pelo relay) fica pra próxima
+  fatia.
+
+---
+
 ## Mensagem enfileirada durante turn ativo
 
 Fila curta **Pi-side, em memória**, de propriedade do Android: enquanto há turn

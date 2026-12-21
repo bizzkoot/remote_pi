@@ -201,7 +201,13 @@ export type ClientMessage =
   // Plan/57 — interactive extension prompt response (ask_user via pi-ask).
   // Mirrors RpcExtensionUIResponse; the optional `ask` envelope carries
   // pi-ask's structured answer so multi/preview/notes survive the round-trip.
-  | ExtensionUiResponseWire;
+  | ExtensionUiResponseWire
+  // Plan/73 — download a file from the Mac's session folder (cwd) to the
+  // phone. `offset` is the byte the read starts at (resume); `file_ack`
+  // advances the stop-and-wait stream one chunk at a time.
+  | { type: "file_request"; id: string; path: string; offset?: number }
+  | { type: "file_ack"; id: string; target_id: string; seq: number }
+  | { type: "file_cancel"; id: string; target_id: string };
 
 /**
  * Plan/30 — one inline image attachment on a `user_message`. Mirrors the
@@ -336,7 +342,30 @@ export type ServerMessage =
   // Plan/57 — interactive extension prompt (ask_user via pi-ask). Mirrors
   // RpcExtensionUIRequest (select/confirm/input/editor/notify); the optional
   // `ask` envelope carries pi-ask's full question so the app renders richly.
-  | ExtensionUiRequestWire;
+  | ExtensionUiRequestWire
+  // Plan/73 — file download stream (see PROTOCOL.md "Arquivos"). The `id`
+  // is the requesting `file_request.id`; `seq` starts at 0 per request.
+  | {
+      type: "file_meta";
+      id: string;
+      name: string;
+      size: number;
+      sha256: string;
+      chunk_bytes: number;
+      offset: number;
+    }
+  | { type: "file_chunk"; id: string; seq: number; data: string }
+  | { type: "file_end"; id: string; seq: number; sha256: string }
+  | { type: "file_error"; id: string; reason: FileErrorReason };
+
+/** Plan/73 — why a `file_request` failed. Closed union: both sides switch on it. */
+export type FileErrorReason =
+  | "not_found"
+  | "outside_cwd"
+  | "is_dir"
+  | "too_large"
+  | "io_error"
+  | "sha_mismatch";
 
 /**
  * Plan/28 — Stable names for the typed actions the app can request. Kept

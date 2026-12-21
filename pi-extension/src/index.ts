@@ -94,6 +94,7 @@ import {
   skillsDir,
 } from "./session/global_config.js";
 import { acquireCwdLock, type AcquiredLock } from "./session/cwd_lock.js";
+import { FileServer } from "./files/serve.js";
 import { addDaemon, listDaemons, removeDaemon } from "./daemon/registry.js";
 import { callSupervisor, supervisorOnline, SupervisorOfflineError } from "./daemon/client.js";
 import type { ControlRequest, DaemonInfo } from "./daemon/control_protocol.js";
@@ -4376,6 +4377,50 @@ function _abortCurrentTurn(
   return false;
 }
 
+// Plan/73 — one FileServer per session cwd. `send` goes to the owner that
+// asked for the file (not a broadcast), so the sender is swapped per request.
+let _fileServer: FileServer | null = null;
+let _fileServerCwd: string | null = null;
+let _fileOwnerSender: PlainPeerChannel | null = null;
+
+/** Handles the three `file_*` client messages; true when consumed. */
+function _handleFileMessage(
+  sender: PlainPeerChannel,
+  msg: ClientMessage,
+): boolean {
+  if (msg.type === "file_request") {
+    const cwd = _myRoomMeta?.cwd ?? process.cwd();
+    if (!_fileServer || _fileServerCwd !== cwd) {
+      _fileServer?.abortAll();
+      _fileServerCwd = cwd;
+      _fileServer = new FileServer({
+        cwd,
+        send: (m) => _fileOwnerSender?.send(m),
+      });
+    }
+    _fileOwnerSender = sender;
+    void _fileServer.handleRequest({
+      id: msg.id,
+      path: msg.path,
+      offset: msg.offset,
+    });
+    return true;
+  }
+  if (msg.type === "file_ack") {
+    if (sender === _fileOwnerSender) {
+      _fileServer?.handleAck({ target_id: msg.target_id, seq: msg.seq });
+    }
+    return true;
+  }
+  if (msg.type === "file_cancel") {
+    if (sender === _fileOwnerSender) {
+      _fileServer?.handleCancel({ target_id: msg.target_id });
+    }
+    return true;
+  }
+  return false;
+}
+
 export function _routeClientMessageFrom(
   sender: PlainPeerChannel,
   msg: ClientMessage,
@@ -4414,6 +4459,8 @@ export function _routeClientMessageFrom(
     _extensionUiBridge?.respond(msg);
     return;
   }
+  // Plan/73 — download de arquivo não depende de sessão de agente viva.
+  if (_handleFileMessage(sender, msg)) return;
   if (!_pi) return;
   switch (msg.type) {
     case "queued_message_set": {

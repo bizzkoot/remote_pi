@@ -1651,3 +1651,147 @@ class ExtensionUiResponse extends ClientMessage {
     return m;
   }
 }
+
+// --- Plan/73 — file download (app ↔ Pi) ---
+//
+// Baixa pro telefone um arquivo que vive na pasta do projeto (cwd) do Mac.
+// Stream de chunks base64 sobre o `ct` opaco existente; relay inalterado.
+// Ver PROTOCOL.md "Arquivos".
+
+/// ClientMessage: pede um arquivo. `offset` é o byte inicial (retomada).
+class FileRequest extends ClientMessage {
+  final String id;
+  final String path;
+  final int offset;
+
+  FileRequest({required this.id, required this.path, this.offset = 0});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'file_request',
+    'id': id,
+    'path': path,
+    'offset': offset,
+  };
+}
+
+/// ClientMessage: confirma o chunk recebido e libera o próximo (stop-and-wait).
+class FileAck extends ClientMessage {
+  final String id;
+  final String targetId;
+  final int seq;
+
+  FileAck({required this.id, required this.targetId, required this.seq});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'file_ack',
+    'id': id,
+    'target_id': targetId,
+    'seq': seq,
+  };
+}
+
+/// ClientMessage: cancela um pedido em andamento.
+class FileCancel extends ClientMessage {
+  final String id;
+  final String targetId;
+
+  FileCancel({required this.id, required this.targetId});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'file_cancel',
+    'id': id,
+    'target_id': targetId,
+  };
+}
+
+/// Plan/73 — frames `file_*` do Pi. Deliberadamente FORA de [ServerMessage]:
+/// eles são streaming efêmero e não podem entrar no caminho de persistência
+/// (`sync_service` grava todo ServerMessage no Hive).
+sealed class FileFrame {
+  const FileFrame();
+
+  /// Devolve `null` quando não é um frame de arquivo — o chamador segue para
+  /// o `ServerMessage.fromJson` normal.
+  static FileFrame? tryFromJson(Map<String, dynamic> json) {
+    return switch (json['type']) {
+      'file_meta' => FileMeta.fromJson(json),
+      'file_chunk' => FileChunk.fromJson(json),
+      'file_end' => FileEnd.fromJson(json),
+      'file_error' => FileError.fromJson(json),
+      _ => null,
+    };
+  }
+}
+
+/// Chunk bruto de 1.5 MiB (múltiplo de 3, base64 limpo) — sob o teto de
+/// 4 MiB por frame do `ct` no relay.
+const int kDefaultFileChunkBytes = 1572864;
+
+class FileMeta extends FileFrame {
+  final String id;
+  final String name;
+  final int size;
+  final String sha256;
+  final int chunkBytes;
+  final int offset;
+
+  const FileMeta({
+    required this.id,
+    required this.name,
+    required this.size,
+    required this.sha256,
+    required this.chunkBytes,
+    required this.offset,
+  });
+
+  factory FileMeta.fromJson(Map<String, dynamic> j) => FileMeta(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    size: (j['size'] as num).toInt(),
+    sha256: j['sha256'] as String,
+    chunkBytes:
+        (j['chunk_bytes'] as num?)?.toInt() ?? kDefaultFileChunkBytes,
+    offset: (j['offset'] as num?)?.toInt() ?? 0,
+  );
+}
+
+class FileChunk extends FileFrame {
+  final String id;
+  final int seq;
+  final String data; // base64
+
+  const FileChunk({required this.id, required this.seq, required this.data});
+
+  factory FileChunk.fromJson(Map<String, dynamic> j) => FileChunk(
+    id: j['id'] as String,
+    seq: (j['seq'] as num).toInt(),
+    data: j['data'] as String,
+  );
+}
+
+class FileEnd extends FileFrame {
+  final String id;
+  final int seq;
+  final String sha256;
+
+  const FileEnd({required this.id, required this.seq, required this.sha256});
+
+  factory FileEnd.fromJson(Map<String, dynamic> j) => FileEnd(
+    id: j['id'] as String,
+    seq: (j['seq'] as num).toInt(),
+    sha256: j['sha256'] as String,
+  );
+}
+
+class FileError extends FileFrame {
+  final String id;
+  final String reason;
+
+  const FileError({required this.id, required this.reason});
+
+  factory FileError.fromJson(Map<String, dynamic> j) =>
+      FileError(id: j['id'] as String, reason: j['reason'] as String? ?? 'io_error');
+}
