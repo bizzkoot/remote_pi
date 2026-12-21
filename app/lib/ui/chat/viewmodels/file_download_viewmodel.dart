@@ -69,12 +69,17 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
     _savedUri = null;
     final ch = _channel();
     if (ch == null) {
-      emit(FileDownloadFailed(name: _name, message: 'Sem conexão com o Mac'));
+      emit(
+        FileDownloadFailed(name: _name, message: 'Not connected to the Mac'),
+      );
       return;
     }
     if (ch is! IFileLink) {
       emit(
-        FileDownloadFailed(name: _name, message: 'Pi desatualizado (sem files)'),
+        FileDownloadFailed(
+          name: _name,
+          message: 'Pi is outdated (no file support)',
+        ),
       );
       return;
     }
@@ -97,9 +102,7 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
       _raf = await _partFile!.open(mode: FileMode.append);
 
       _requestId = 'fq-${DateTime.now().microsecondsSinceEpoch}';
-      emit(
-        FileDownloadRunning(name: _name, received: _received, total: 0),
-      );
+      emit(FileDownloadRunning(name: _name, received: _received, total: 0));
 
       await _sub?.cancel();
       _sub = (link as IFileLink).fileFrames.listen((f) {
@@ -110,7 +113,7 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
       );
     } catch (e) {
       _reset();
-      emit(FileDownloadFailed(name: _name, message: 'Falha: $e'));
+      emit(FileDownloadFailed(name: _name, message: 'Failed: $e'));
     }
   }
 
@@ -173,7 +176,7 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
           return;
         }
       }
-      await _fail('Arquivo corrompido no envio (sha256)');
+      await _fail('File corrupted in transit (sha256)');
       return;
     }
 
@@ -184,7 +187,7 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
         path: part.path,
       );
       if (uri == null) {
-        await _fail('Não consegui salvar em Downloads');
+        await _fail("Couldn't save to Downloads");
         return;
       }
       _savedUri = uri;
@@ -192,7 +195,7 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
       _reset();
       emit(FileDownloadSaved(name: _name, uri: uri, mime: _mime));
     } catch (e) {
-      await _fail('Não consegui salvar em Downloads: $e');
+      await _fail("Couldn't save to Downloads: $e");
     }
   }
 
@@ -264,12 +267,12 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
 
   static String _messageFor(String reason) {
     return switch (reason) {
-      'not_found' => 'Arquivo não existe no Mac',
-      'outside_cwd' => 'Fora da pasta do projeto',
-      'is_dir' => 'É uma pasta, não um arquivo',
-      'too_large' => 'Arquivo grande demais (>1 GB)',
-      'sha_mismatch' => 'Arquivo corrompido no envio',
-      _ => 'Falha ao ler o arquivo no Mac',
+      'not_found' => 'File not found on the Mac',
+      'outside_cwd' => 'Outside the project folder',
+      'is_dir' => 'That is a folder, not a file',
+      'too_large' => 'File too large (>1 GB)',
+      'sha_mismatch' => 'File corrupted in transit',
+      _ => 'Failed to read the file on the Mac',
     };
   }
 
@@ -281,9 +284,11 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
         completer.complete(digests.single.toString());
       }),
     );
-    file
-        .openRead()
-        .listen(sink.add, onError: completer.completeError, onDone: sink.close);
+    file.openRead().listen(
+      sink.add,
+      onError: completer.completeError,
+      onDone: sink.close,
+    );
     return completer.future;
   }
 }

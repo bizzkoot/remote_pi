@@ -188,7 +188,7 @@ void main() {
     await settle();
 
     expect(vm.state, isA<FileDownloadFailed>());
-    expect((vm.state as FileDownloadFailed).message, contains('corrompido'));
+    expect((vm.state as FileDownloadFailed).message, contains('corrupted'));
   });
 
   test('file_error vira estado failed com motivo legível', () async {
@@ -202,7 +202,7 @@ void main() {
     expect(vm.state, isA<FileDownloadFailed>());
     expect(
       (vm.state as FileDownloadFailed).message,
-      contains('Fora da pasta do projeto'),
+      contains('Outside the project folder'),
     );
   });
 

@@ -57,7 +57,7 @@ String baseNameOf(String path) {
   for (var i = parts.length - 1; i >= 0; i--) {
     if (parts[i].isNotEmpty) return parts[i];
   }
-  return 'arquivo';
+  return 'file';
 }
 
 /// Diretório de trabalho do `.part` (injetável nos testes).

@@ -71,13 +71,13 @@ class _RunningRow extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               pct == null
-                  ? 'pedindo…'
+                  ? 'requesting…'
                   : '$pct · ${_mb(state.received)}/${_mb(state.total)} MB',
               style: typo.mono.copyWith(fontSize: 11, color: colors.muted),
             ),
             _IconButton(
               icon: LucideIcons.x,
-              tooltip: 'Cancelar',
+              tooltip: 'Cancel',
               onTap: context.read<FileDownloadViewModel>().cancel,
             ),
           ],
@@ -112,7 +112,7 @@ class _SavedRow extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
           child: Text(
-            '${state.name} salvo em Downloads',
+            '${state.name} saved to Downloads',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: typo.mono.copyWith(fontSize: 12, color: colors.text),
@@ -126,7 +126,7 @@ class _SavedRow extends StatelessWidget {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           child: Text(
-            'Abrir',
+            'Open',
             style: typo.mono.copyWith(
               fontSize: 12,
               color: colors.accent,
@@ -134,11 +134,7 @@ class _SavedRow extends StatelessWidget {
             ),
           ),
         ),
-        _IconButton(
-          icon: LucideIcons.x,
-          tooltip: 'Fechar',
-          onTap: vm.dismiss,
-        ),
+        _IconButton(icon: LucideIcons.x, tooltip: 'Close', onTap: vm.dismiss),
       ],
     );
   }
@@ -165,11 +161,7 @@ class _FailedRow extends StatelessWidget {
             style: typo.mono.copyWith(fontSize: 12, color: colors.error),
           ),
         ),
-        _IconButton(
-          icon: LucideIcons.x,
-          tooltip: 'Fechar',
-          onTap: vm.dismiss,
-        ),
+        _IconButton(icon: LucideIcons.x, tooltip: 'Close', onTap: vm.dismiss),
       ],
     );
   }
