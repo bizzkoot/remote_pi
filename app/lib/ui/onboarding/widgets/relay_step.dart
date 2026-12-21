@@ -216,7 +216,7 @@ class _RelayCard extends StatelessWidget {
   }
 }
 
-class _CustomRelayCard extends StatelessWidget {
+class _CustomRelayCard extends StatefulWidget {
   final bool selected;
   final String customUrl;
   final String? error;
@@ -235,18 +235,48 @@ class _CustomRelayCard extends StatelessWidget {
   });
 
   @override
+  State<_CustomRelayCard> createState() => _CustomRelayCardState();
+}
+
+class _CustomRelayCardState extends State<_CustomRelayCard> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.customUrl);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CustomRelayCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.customUrl != _controller.text) {
+      _controller.value = TextEditingValue(
+        text: widget.customUrl,
+        selection: TextSelection.collapsed(offset: widget.customUrl.length),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     return GestureDetector(
-      onTap: onTap,
+      onTap: widget.onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 120),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: colors.bg,
           border: Border.all(
-            color: selected ? colors.accent : colors.border,
-            width: selected ? 1.5 : 1,
+            color: widget.selected ? colors.accent : colors.border,
+            width: widget.selected ? 1.5 : 1,
           ),
           borderRadius: const BorderRadius.all(Radius.circular(8)),
         ),
@@ -256,9 +286,9 @@ class _CustomRelayCard extends StatelessWidget {
             Row(
               children: [
                 Icon(
-                  selected ? LucideIcons.circleDot : LucideIcons.circle,
+                  widget.selected ? LucideIcons.circleDot : LucideIcons.circle,
                   size: 16,
-                  color: selected ? colors.accent : colors.muted,
+                  color: widget.selected ? colors.accent : colors.muted,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -272,7 +302,7 @@ class _CustomRelayCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (badge != null)
+                if (widget.badge != null)
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 8, vertical: 2),
@@ -282,7 +312,7 @@ class _CustomRelayCard extends StatelessWidget {
                           const BorderRadius.all(Radius.circular(4)),
                     ),
                     child: Text(
-                      badge!,
+                      widget.badge!,
                       style: TextStyle(
                         fontFamily: kMonoFamily,
                         fontSize: 9,
@@ -293,12 +323,12 @@ class _CustomRelayCard extends StatelessWidget {
                   ),
               ],
             ),
-            if (description != null) ...[
+            if (widget.description != null) ...[
               const SizedBox(height: 8),
               Padding(
                 padding: const EdgeInsets.only(left: 26),
                 child: Text(
-                  description!,
+                  widget.description!,
                   style: TextStyle(
                     fontFamily: kMonoFamily,
                     fontSize: 11,
@@ -308,16 +338,16 @@ class _CustomRelayCard extends StatelessWidget {
                 ),
               ),
             ],
-            if (selected) ...[
+            if (widget.selected) ...[
               const SizedBox(height: 12),
               Padding(
                 padding: const EdgeInsets.only(left: 26),
                 child: TextField(
-                  controller: TextEditingController(text: customUrl)
-                    ..selection = TextSelection.fromPosition(
-                      TextPosition(offset: customUrl.length),
-                    ),
-                  onChanged: onUrlChanged,
+                  controller: _controller,
+                  onChanged: widget.onUrlChanged,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   style: TextStyle(
                     fontFamily: kMonoFamily,
                     fontSize: 12,
@@ -328,7 +358,7 @@ class _CustomRelayCard extends StatelessWidget {
                     hintText: 'https://my-relay.com',
                     hintStyle:
                         TextStyle(fontFamily: kMonoFamily, color: colors.muted),
-                    errorText: error,
+                    errorText: widget.error,
                     errorStyle: TextStyle(
                       fontFamily: kMonoFamily,
                       fontSize: 10,
