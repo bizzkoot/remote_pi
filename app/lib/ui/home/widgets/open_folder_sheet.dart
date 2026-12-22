@@ -1,9 +1,9 @@
+import 'package:app/config/dependencies.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:provider/provider.dart';
 
 /// Opens the minimal "Open folder" bottom sheet to browse allowed host roots
 /// and start a new session in a selected directory.
@@ -44,7 +44,7 @@ class _OpenFolderSheetState extends State<OpenFolderSheet> {
       _error = null;
     });
     try {
-      final sync = context.read<SyncService>();
+      final sync = injector.get<SyncService>();
       final res = await sync.listFolders(path: path);
       if (!mounted) return;
       setState(() {
@@ -78,7 +78,7 @@ class _OpenFolderSheetState extends State<OpenFolderSheet> {
       _error = null;
     });
     try {
-      final sync = context.read<SyncService>();
+      final sync = injector.get<SyncService>();
       await sync.openFolderSession(cwd);
       if (!mounted) return;
       Navigator.of(context).pop();
