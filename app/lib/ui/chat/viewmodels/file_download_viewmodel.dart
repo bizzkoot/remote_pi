@@ -236,7 +236,16 @@ class FileDownloadViewModel extends ViewModel<FileDownloadState> {
   Future<void> openSaved() async {
     final uri = _savedUri;
     if (uri == null) return;
-    await _downloads.open(uri: uri, mime: _mime);
+    try {
+      await _downloads.open(uri: uri, mime: _mime);
+    } catch (e) {
+      emit(
+        FileDownloadFailed(
+          name: _name,
+          message: 'Could not open: ${e.toString().replaceFirst('PlatformException(open_failed, ', '').split(',').first}',
+        ),
+      );
+    }
   }
 
   /// Fecha a linha de progresso/snackbar (volta pra idle).

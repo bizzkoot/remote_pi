@@ -1,5 +1,6 @@
 package work.jacobmoura.remotepi
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
@@ -49,14 +50,17 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         try {
+                            val parsed = Uri.parse(uri)
                             val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(Uri.parse(uri), mime)
+                                setDataAndType(parsed, mime)
+                                clipData = ClipData.newRawUri("", parsed)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             startActivity(intent)
                             result.success(null)
                         } catch (e: Exception) {
-                            result.error("open_failed", e.message, null)
+                            result.error("open_failed", e.message ?: "no app can open this file", null)
                         }
                     }
                     else -> result.notImplemented()
