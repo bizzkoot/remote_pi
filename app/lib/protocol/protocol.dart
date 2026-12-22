@@ -781,6 +781,27 @@ class SessionOpenFolder extends ClientMessage {
   };
 }
 
+class ListCommands extends ClientMessage {
+  final String id;
+  ListCommands({required this.id});
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'list_commands', 'id': id};
+}
+
+class CommandInvoke extends ClientMessage {
+  final String id;
+  final String text;
+  CommandInvoke({required this.id, required this.text});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'command_invoke',
+    'id': id,
+    'text': text,
+  };
+}
+
 // --- ServerMessage (extension → app) ---
 // 1 pairing = 1 session: no session_id on any message.
 // Sealed: all subtypes in this file — switch exhaustiveness enforced by compiler.
@@ -818,6 +839,7 @@ sealed class ServerMessage {
       'action_error' => ActionError.fromJson(json),
       'models_list' => ModelsList.fromJson(json),
       'folders_list_result' => FoldersListResult.fromJson(json),
+      'commands_list' => CommandsList.fromJson(json),
       // Plan/57 — interactive extension prompt (ask_user via pi-ask). Mirrors
       // the SDK's extension_ui_request RPC contract; optional `ask` envelope
       // carries pi-ask's full question so the app renders multi/preview/notes.
@@ -1424,6 +1446,36 @@ class FoldersListResult extends ServerMessage {
       inReplyTo: j['in_reply_to'] as String,
       path: j['path'] as String?,
       entries: list,
+    );
+  }
+}
+
+class CommandInfo {
+  final String name;
+  final String? description;
+  final String source;
+  const CommandInfo({required this.name, this.description, required this.source});
+
+  factory CommandInfo.fromJson(Map<String, dynamic> j) => CommandInfo(
+    name: j['name'] as String,
+    description: j['description'] as String?,
+    source: (j['source'] as String?) ?? '',
+  );
+}
+
+class CommandsList extends ServerMessage {
+  final String inReplyTo;
+  final List<CommandInfo> commands;
+
+  CommandsList({required this.inReplyTo, required this.commands});
+
+  factory CommandsList.fromJson(Map<String, dynamic> j) {
+    final list = (j['commands'] as List<dynamic>? ?? const <dynamic>[])
+        .map((e) => CommandInfo.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return CommandsList(
+      inReplyTo: j['in_reply_to'] as String,
+      commands: list,
     );
   }
 }

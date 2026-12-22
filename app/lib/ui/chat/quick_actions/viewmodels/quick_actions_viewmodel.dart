@@ -134,6 +134,16 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
     }
   }
 
+  /// Slash-command catalogue for the composer `/` picker.
+  Future<List<CommandInfo>> loadCommands() async {
+    try {
+      return await _repo.listCommands();
+    } on ActionFailure catch (e) {
+      _errorController.add(e.message);
+      rethrow;
+    }
+  }
+
   // ---------------------------------------------------------------------------
 
   /// Plan/28 Wave D — react to a room-meta snapshot. Adopts the

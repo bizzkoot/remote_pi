@@ -210,7 +210,10 @@ export type ClientMessage =
   | { type: "file_cancel"; id: string; target_id: string }
   // Remote folder browsing & opening a new daemon session in an allowed root.
   | { type: "folders_list"; id: string; path?: string }
-  | { type: "session_open_folder"; id: string; cwd: string; name?: string };
+  | { type: "session_open_folder"; id: string; cwd: string; name?: string }
+  // Slash-command discovery + explicit invocation from the app picker.
+  | { type: "list_commands"; id: string }
+  | { type: "command_invoke"; id: string; text: string };
 
 /**
  * Plan/30 — one inline image attachment on a `user_message`. Mirrors the
@@ -366,7 +369,21 @@ export type ServerMessage =
       in_reply_to: string;
       path: string | null;
       entries: { name: string; path: string }[];
+    }
+  // Slash-command discovery result.
+  | {
+      type: "commands_list";
+      in_reply_to: string;
+      commands: WireCommand[];
     };
+
+export type WireCommandSource = "builtin" | "extension" | "prompt" | "skill";
+
+export interface WireCommand {
+  name: string;
+  description?: string;
+  source: WireCommandSource;
+}
 
 /** Plan/73 — why a `file_request` failed. Closed union: both sides switch on it. */
 export type FileErrorReason =

@@ -101,6 +101,9 @@ abstract class IActionsRepository extends Repository {
   /// (peer, room) session if one exists; otherwise hits the Pi.
   Future<ModelsCatalogue> listModels({bool forceRefresh = false});
 
+  /// Slash commands the host Pi can execute from an app user_message.
+  Future<List<CommandInfo>> listCommands();
+
   /// Snapshot of the active room's meta. Recomputed on every rooms
   /// snapshot and on every connection-status change.
   ActiveRoomMeta get activeRoomMeta;
@@ -192,6 +195,13 @@ class ActionsRepository extends Repository implements IActionsRepository {
           p.completer.complete(
             ModelsCatalogue(models: models, current: current),
           );
+        }
+      case CommandsList(:final inReplyTo, :final commands):
+        final p = _pending.remove(inReplyTo);
+        if (p == null) return;
+        p.timeout.cancel();
+        if (!p.completer.isCompleted) {
+          p.completer.complete(commands);
         }
       default:
         // All other ServerMessages are owned by SessionRepository.
@@ -305,6 +315,14 @@ class ActionsRepository extends Repository implements IActionsRepository {
     // mid-flight. We only cache against the key the *response* belongs
     // to, which is the live one when it resolves.
     _modelsCache[_sessionKey()] = result;
+    return result;
+  }
+
+  @override
+  Future<List<CommandInfo>> listCommands() async {
+    final result = await _dispatch<List<CommandInfo>>(
+      (id) => ListCommands(id: id),
+    );
     return result;
   }
 

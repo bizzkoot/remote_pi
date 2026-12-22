@@ -1,0 +1,325 @@
+import 'dart:async';
+
+import 'package:app/config/dependencies.dart';
+import 'package:app/data/actions/actions_repository.dart' show ActionFailure;
+import 'package:app/protocol/protocol.dart';
+import 'package:app/routing/adaptive.dart';
+import 'package:app/ui/chat/quick_actions/viewmodels/quick_actions_viewmodel.dart';
+import 'package:app/ui/chat/quick_actions/widgets/dismiss_on_session_change.dart';
+import 'package:app/ui/chat/viewmodels/chat_viewmodel.dart';
+import 'package:app/ui/core/themes/themes.dart';
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:provider/provider.dart';
+
+/// Opens the slash-command picker. Commands are listed from the host Pi and
+/// sent as a normal user message so the Pi-side expander/actions run and the
+/// result streams back into the chat.
+Future<void> showSlashCommandsSheet(BuildContext context) {
+  final chat = context.read<ChatViewModel>();
+  final selection = context.read<SessionSelection>();
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: context.colors.bg,
+    barrierColor: Colors.black.withValues(alpha: 0.6),
+    isScrollControlled: true,
+    showDragHandle: false,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+    ),
+    builder: (ctx) => DismissOnSessionChange(
+      selection: selection,
+      child: ChangeNotifierProvider<QuickActionsViewModel>(
+        create: (_) => injector.get<QuickActionsViewModel>(),
+        child: SlashCommandsSheetBody(chat: chat),
+      ),
+    ),
+  );
+}
+
+class SlashCommandsSheetBody extends StatefulWidget {
+  final ChatViewModel chat;
+  const SlashCommandsSheetBody({super.key, required this.chat});
+
+  @override
+  State<SlashCommandsSheetBody> createState() => _SlashCommandsSheetBodyState();
+}
+
+class _SlashCommandsSheetBodyState extends State<SlashCommandsSheetBody> {
+  final _controller = TextEditingController(text: '/');
+  final _focus = FocusNode();
+  List<CommandInfo> _commands = const [];
+  bool _loading = true;
+  bool _sending = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onTextChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_load());
+      _focus.requestFocus();
+    });
+  }
+
+  void _onTextChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onTextChanged);
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final commands = await context.read<QuickActionsViewModel>().loadCommands();
+      if (!mounted) return;
+      setState(() {
+        _commands = commands;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e is ActionFailure ? e.message : e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  List<CommandInfo> get _filtered {
+    var raw = _controller.text.trim();
+    if (raw.startsWith('/')) raw = raw.substring(1);
+    final q = raw.split(RegExp(r'\s+')).first.toLowerCase();
+    if (q.isEmpty) return _commands;
+    return _commands
+        .where(
+          (c) =>
+              c.name.toLowerCase().startsWith(q) ||
+              c.name.toLowerCase().contains(q),
+        )
+        .toList();
+  }
+
+  void _pick(CommandInfo command) {
+    final text = '/${command.name} ';
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _focus.requestFocus();
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    var text = _controller.text.trim();
+    if (text.isEmpty) return;
+    if (!text.startsWith('/')) text = '/$text';
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await widget.chat.sendSlashCommand(text);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _error = e is ActionFailure ? e.message : e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final mq = MediaQuery.of(context);
+    final filtered = _filtered;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+        child: SizedBox(
+          height: mq.size.height * 0.55,
+          child: Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: colors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.slash, color: colors.accent, size: 18),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Slash commands',
+                      style: TextStyle(
+                        fontFamily: kMonoFamily,
+                        fontSize: 12,
+                        color: colors.muted,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(color: colors.border, height: 1, thickness: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('slash-sheet-input'),
+                        controller: _controller,
+                        focusNode: _focus,
+                        enabled: !_sending,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: (_) => _send(),
+                        style: TextStyle(
+                          fontFamily: kMonoFamily,
+                          fontSize: 13,
+                          color: colors.text,
+                        ),
+                        cursorColor: colors.accent,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Type a command…',
+                          hintStyle: TextStyle(
+                            fontFamily: kMonoFamily,
+                            color: colors.muted,
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          filled: true,
+                          fillColor: colors.inputFill,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: colors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: colors.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: colors.accent),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 38,
+                      height: 38,
+                      child: IconButton(
+                        key: const Key('slash-sheet-send'),
+                        padding: EdgeInsets.zero,
+                        iconSize: 18,
+                        tooltip: 'Run command',
+                        onPressed: _sending ? null : _send,
+                        icon: Icon(LucideIcons.send, color: colors.accent),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _error!,
+                      style: TextStyle(
+                        fontFamily: kMonoFamily,
+                        fontSize: 11,
+                        color: colors.error,
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: _loading
+                    ? Center(
+                        child: CircularProgressIndicator(color: colors.accent),
+                      )
+                    : filtered.isEmpty
+                    ? Center(
+                        child: Text(
+                          'No matching commands.',
+                          style: TextStyle(
+                            fontFamily: kMonoFamily,
+                            fontSize: 12,
+                            color: colors.muted2,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) =>
+                            Divider(color: colors.border, height: 1),
+                        itemBuilder: (ctx, i) {
+                          final command = filtered[i];
+                          return ListTile(
+                            key: Key('slash-command-${command.name}'),
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 2,
+                            ),
+                            title: Text(
+                              '/${command.name}',
+                              style: TextStyle(
+                                fontFamily: kMonoFamily,
+                                fontSize: 13,
+                                color: colors.text,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: command.description == null
+                                ? null
+                                : Text(
+                                    command.description!,
+                                    style: TextStyle(
+                                      fontFamily: kMonoFamily,
+                                      fontSize: 11,
+                                      color: colors.muted,
+                                    ),
+                                  ),
+                            trailing: Icon(
+                              LucideIcons.cornerDownLeft,
+                              size: 15,
+                              color: colors.muted2,
+                            ),
+                            onTap: _sending ? null : () => _pick(command),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

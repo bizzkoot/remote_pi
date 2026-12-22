@@ -40,6 +40,7 @@ class InputBar extends StatefulWidget {
   final void Function(String text) onSend;
   final VoidCallback? onCancel;
   final VoidCallback? onOpenQuickActions;
+  final VoidCallback? onOpenSlashCommands;
   final VoidCallback? onStartAudio;
 
   /// Pi-side queued follow-ups. Empty means no queued messages.
@@ -68,6 +69,7 @@ class InputBar extends StatefulWidget {
     required this.onSend,
     this.onCancel,
     this.onOpenQuickActions,
+    this.onOpenSlashCommands,
     this.onStartAudio,
     this.queuedMessages = const [],
     this.onSetQueued,
@@ -360,6 +362,12 @@ class _InputBarState extends State<InputBar> {
                     show: showQuickActions,
                     onPressed: widget.onOpenQuickActions,
                   ),
+                  if (widget.onOpenSlashCommands != null &&
+                      canInteract &&
+                      !showStrip)
+                    _SlashCommandsButton(
+                      onPressed: widget.onOpenSlashCommands,
+                    ),
                   _AttachButton(
                     enabled: attachEnabled,
                     onTap: widget.onOpenAttach,
@@ -607,6 +615,30 @@ class _InlineStopButton extends StatelessWidget {
           border: Border.all(color: colors.error.withValues(alpha: 0.55)),
         ),
         child: Icon(LucideIcons.square600, color: colors.error, size: 18),
+      ),
+    );
+  }
+}
+
+/// Small `/` affordance that opens the host slash-command picker.
+class _SlashCommandsButton extends StatelessWidget {
+  const _SlashCommandsButton({required this.onPressed});
+
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 32,
+      height: 32,
+      child: IconButton(
+        key: const Key('input-bar-slash-commands'),
+        padding: EdgeInsets.zero,
+        iconSize: 18,
+        splashRadius: 18,
+        tooltip: 'Slash commands',
+        icon: Icon(LucideIcons.slash, color: context.colors.muted2),
+        onPressed: onPressed,
       ),
     );
   }

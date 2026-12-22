@@ -242,6 +242,35 @@ class SyncService extends Service {
     );
   }
 
+  /// Explicit slash-command send from the command picker. Uses the dedicated
+  /// `command_invoke` wire type so Pi never treats it as plain user text.
+  Future<void> sendSlashCommand(String text) async {
+    final epk = _activeEpk;
+    final id = _newId();
+    final now = DateTime.now();
+    if (epk != null) {
+      await _upsert(
+        MsgRole.user,
+        id,
+        (seq, _) => MessageRecord(
+          id: id,
+          seq: seq,
+          role: MsgRole.user,
+          text: text,
+          ts: now,
+          pending: true,
+        ),
+      );
+      _setWorking(true, preview: _preview(text, null), replyTo: id);
+      _armSendTimeout(id, now);
+    }
+    final ch = _conn.channel;
+    if (ch == null) return;
+    _emitStreaming(StreamingMessage(inReplyTo: id));
+    debugPrint('[cmd-send] id=$id text=${_preview(text, null)}');
+    await ch.send(CommandInvoke(id: id, text: text));
+  }
+
   /// Arm (or re-arm) the silent no-echo backstop for a pending row, keyed by
   /// `id`. The window is the time REMAINING relative to the row's [ts], so a
   /// row loaded from disk already past [pendingSendTimeout] fires immediately
@@ -700,6 +729,7 @@ class SyncService extends Service {
       case PairOk():
       case PairError():
       case ModelsList():
+      case CommandsList():
         break;
       case ActionOk(:final inReplyTo):
         final c = _pendingFolderActions.remove(inReplyTo);

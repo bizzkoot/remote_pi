@@ -58,6 +58,7 @@ import {
   publicKeyFingerprint,
 } from "./mesh/encoding.js";
 import { SelfRevoke } from "./mesh/self_revoke.js";
+import { resolveSlashCommand } from "./slash/expander.js";
 import type { MeshTopologySnapshot } from "./mesh/siblings.js";
 import type {
   ClientMessage,
@@ -4129,10 +4130,17 @@ type WakeAgentResult =
   | { ok: true }
   | { ok: false; detail: string };
 
+type RemotePiSendOptions = SendUserMessageOptions & {
+  // Pi >= 1.10: dispatch extension commands + expand skills/templates.
+  // Not in the repo's older local SDK d.ts, but supported by the host runtime.
+  expandPromptTemplates?: boolean;
+};
+
 function _wakeAgent(
   content: Parameters<ExtensionAPI["sendUserMessage"]>[0],
   label: string,
   steeringBehavior?: SendUserMessageOptions["deliverAs"],
+  expandSlash = false,
 ): WakeAgentResult {
   if (!_pi) {
     const detail = "agent session not bound yet";
@@ -4140,10 +4148,11 @@ function _wakeAgent(
     return { ok: false, detail };
   }
   try {
-    const options = steeringBehavior
-      ? ({ deliverAs: steeringBehavior })
-      : undefined;
-    _pi.sendUserMessage(content, options);
+    const options: RemotePiSendOptions = {};
+    if (steeringBehavior) options.deliverAs = steeringBehavior;
+    if (expandSlash) options.expandPromptTemplates = true;
+    const optionsArg = Object.keys(options).length > 0 ? options : undefined;
+    _pi.sendUserMessage(content, optionsArg);
     return { ok: true };
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
@@ -4542,6 +4551,52 @@ export function _routeClientMessageFrom(
     case "queued_message_clear":
       _clearQueuedItems(msg.target_id);
       break;
+    case "command_invoke": {
+      // Explicit slash-command send from the app picker. Never treated as a
+      // plain chat message: built-ins route to actions, prompt/skill templates
+      // expand, and extension commands execute through Pi's real prompt path.
+      const rawText = msg.text.trim();
+      if (!rawText) break;
+      const echoMsg: ClientUserMessage = {
+        type: "user_message",
+        id: msg.id,
+        text: msg.text,
+      };
+      const slash = resolveSlashCommand(
+        rawText,
+        _pi ? () => _pi!.getCommands() : undefined,
+      );
+      if (slash.kind === "action") {
+        _echoUserMessage(echoMsg, false);
+        _routeClientMessageFrom(
+          sender,
+          { type: slash.action, id: msg.id },
+          ctx,
+        );
+        break;
+      }
+      const wakeText = slash.kind === "expanded" ? slash.text : rawText;
+      const previousTurnId = _currentTurnId;
+      if (_currentTurnId === null) _currentTurnId = msg.id;
+      const wake = _wakeAgent(
+        wakeText,
+        `app command id=${msg.id}`,
+        "steer",
+        slash.kind === "none",
+      );
+      if (!wake.ok) {
+        _currentTurnId = previousTurnId;
+        sender.send({
+          type: "error",
+          code: "internal_error",
+          in_reply_to: msg.id,
+          message: `Command rejected: ${wake.detail}`,
+        });
+        break;
+      }
+      _echoUserMessage(echoMsg, false);
+      break;
+    }
     case "user_message": {
       // Source-of-truth rebroadcast (plan/24 W2D fix). Echo the message
       // back to every attached owner (sender included) after the SDK accepts
@@ -4574,6 +4629,29 @@ export function _routeClientMessageFrom(
         break;
       }
 
+      // MVP slash-command handling for in-stream app messages.
+      // Pi's ExtensionAPI.sendUserMessage() sets expandPromptTemplates: false,
+      // so /compact, /new, /skill:*, and prompt templates are otherwise sent
+      // verbatim as plain text. Resolve them here before waking the agent.
+      const slash = resolveSlashCommand(
+        msg.text,
+        _pi ? () => _pi!.getCommands() : undefined,
+      );
+      if (slash.kind === "action") {
+        _echoUserMessage(msg, false);
+        _routeClientMessageFrom(
+          sender,
+          { type: slash.action, id: msg.id },
+          ctx,
+        );
+        break;
+      }
+
+      const wakeText = slash.kind === "expanded" ? slash.text : msg.text;
+      // Unresolved `/...` (extension commands) must go through Pi's real
+      // command path (expandPromptTemplates:true), not plain user text.
+      const expandExtensionSlash =
+        slash.kind === "none" && msg.text.trimStart().startsWith("/");
       const previousTurnId = _currentTurnId;
       const seededTurnId = !shouldSteer || _currentTurnId === null;
       if (seededTurnId) {
@@ -4584,9 +4662,10 @@ export function _routeClientMessageFrom(
       // already running. This avoids a race where Remote Pi's mirror has not
       // seen turn_start/currentTurnId yet but the SDK is already busy.
       const wake = _wakeAgent(
-        msg.text,
+        wakeText,
         `app user_message id=${msg.id}`,
         "steer",
+        expandExtensionSlash,
       );
       if (!wake.ok) {
         if (seededTurnId) _currentTurnId = previousTurnId;
@@ -4720,6 +4799,41 @@ export function _routeClientMessageFrom(
         msg,
       );
       break;
+    case "list_commands": {
+      // Full command catalogue visible to this Pi session: all registered
+      // extension commands (e.g. /model-cost, /remote-pi ...), prompt
+      // templates and skills, plus remote-pi's own built-in actions.
+      let piCommands: Array<{ name: string; description?: string; source: string }> = [];
+      try {
+        piCommands = _pi?.getCommands?.() ?? [];
+      } catch {
+        piCommands = [];
+      }
+      const out: Array<{
+        name: string;
+        description?: string;
+        source: "builtin" | "extension" | "prompt" | "skill";
+      }> = [
+        { name: "compact", description: "Manually compact the session context", source: "builtin" },
+        { name: "new", description: "Start a new session", source: "builtin" },
+      ];
+      const seen = new Set(out.map((c) => c.name));
+      for (const c of piCommands) {
+        if (!c?.name || seen.has(c.name)) continue;
+        seen.add(c.name);
+        out.push({
+          name: c.name,
+          ...(c.description ? { description: c.description } : {}),
+          source: c.source as "extension" | "prompt" | "skill",
+        });
+      }
+      sender.send({
+        type: "commands_list",
+        in_reply_to: msg.id,
+        commands: out,
+      });
+      break;
+    }
     case "folders_list": {
       try {
         const result = listSubdirectories(msg.path, getAllowedRoots());

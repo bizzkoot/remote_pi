@@ -4,6 +4,7 @@ import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:app/ui/chat/quick_actions/widgets/quick_actions_sheet.dart';
+import 'package:app/ui/chat/quick_actions/widgets/slash_commands_sheet.dart';
 import 'package:app/ui/chat/attachment/states/attachment_state.dart';
 import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
 import 'package:app/ui/chat/states/chat_state.dart';
@@ -447,6 +448,9 @@ class ChatPage extends StatelessWidget {
       onOpenQuickActions: actionsEnabled
           ? () => showQuickActionsSheet(context)
           : null,
+      onOpenSlashCommands: actionsEnabled
+          ? () => showSlashCommandsSheet(context)
+          : null,
       queuedMessages: isReady ? state.queuedMessages : const [],
       onSetQueued: vm.queueMessage,
       onClearQueued: vm.clearQueuedMessage,
@@ -464,6 +468,12 @@ class ChatPage extends StatelessWidget {
           ? () => _openAttach(context, context.read<AttachmentViewModel>())
           : null,
       onSend: (text) {
+        // Route slash input through the dedicated command wire so Pi executes
+        // it as a command instead of treating it as plain user text.
+        if (text.trimLeft().startsWith('/')) {
+          vm.sendSlashCommand(text.trim());
+          return;
+        }
         final image = context.read<AttachmentViewModel>().takeImageForSend();
         vm.sendMessage(text, image: image);
       },

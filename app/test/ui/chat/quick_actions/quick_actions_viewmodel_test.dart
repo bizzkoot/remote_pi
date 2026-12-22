@@ -70,6 +70,9 @@ class _FakeActionsRepository implements IActionsRepository {
   }
 
   @override
+  Future<List<CommandInfo>> listCommands() async => const [];
+
+  @override
   void dispose() {}
 }
 

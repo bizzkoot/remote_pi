@@ -322,6 +322,8 @@ class ChatViewModel extends ViewModel<ChatState> {
             : null,
       );
 
+  Future<void> sendSlashCommand(String text) => _sync.sendSlashCommand(text);
+
   Future<void> cancel(String targetId) => _sync.cancel(targetId);
 
   Future<void> approveTool(String toolCallId, ApproveDecision decision) =>
