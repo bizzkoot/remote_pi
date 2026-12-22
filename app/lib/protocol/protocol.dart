@@ -598,7 +598,8 @@ enum ActionName {
   modelSet('model_set'),
   thinkingSet('thinking_set'),
   foldersList('folders_list'),
-  sessionOpenFolder('session_open_folder');
+  sessionOpenFolder('session_open_folder'),
+  sessionClose('session_close');
 
   final String wire;
   const ActionName(this.wire);
@@ -778,6 +779,19 @@ class SessionOpenFolder extends ClientMessage {
     'id': id,
     'cwd': cwd,
     if (name != null) 'name': name,
+  };
+}
+
+class SessionClose extends ClientMessage {
+  final String id;
+  final String cwd;
+  SessionClose({required this.id, required this.cwd});
+
+  @override
+  Map<String, dynamic> toJson() => {
+    'type': 'session_close',
+    'id': id,
+    'cwd': cwd,
   };
 }
 

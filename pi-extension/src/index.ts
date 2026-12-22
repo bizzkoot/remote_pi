@@ -4853,6 +4853,57 @@ export function _routeClientMessageFrom(
       }
       break;
     }
+    case "session_close": {
+      void (async () => {
+        try {
+          const entry = listDaemons().find((d) => d.cwd === msg.cwd);
+          if (!entry) {
+            throw new Error(
+              "This session is not a daemon managed by pi-supervisord on this Mac",
+            );
+          }
+          const self =
+            entry.cwd === process.cwd() ||
+            (_lastCtx !== null && "cwd" in _lastCtx && entry.cwd === (_lastCtx as { cwd?: string }).cwd);
+          const finish = async () => {
+            try {
+              await callSupervisor({ op: "unregister", id: entry.id });
+            } catch (err) {
+              if (!(err instanceof SupervisorOfflineError)) throw err;
+              removeDaemon(entry.id);
+            }
+          };
+          if (self) {
+            // Reply before the supervisor stops this very process.
+            sender.send({
+              type: "action_ok",
+              in_reply_to: msg.id,
+              action: "session_close",
+            });
+            setTimeout(() => {
+              void finish().catch(() => {
+                try { removeDaemon(entry.id); } catch { /* best-effort */ }
+              });
+            }, 150);
+            return;
+          }
+          await finish();
+          sender.send({
+            type: "action_ok",
+            in_reply_to: msg.id,
+            action: "session_close",
+          });
+        } catch (err) {
+          sender.send({
+            type: "action_error",
+            in_reply_to: msg.id,
+            action: "session_close",
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      })();
+      break;
+    }
     case "session_open_folder": {
       void (async () => {
         try {

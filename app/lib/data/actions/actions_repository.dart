@@ -104,6 +104,9 @@ abstract class IActionsRepository extends Repository {
   /// Slash commands the host Pi can execute from an app user_message.
   Future<List<CommandInfo>> listCommands();
 
+  /// Stop + unregister the daemon session running at [cwd].
+  Future<void> closeSession(String cwd);
+
   /// Snapshot of the active room's meta. Recomputed on every rooms
   /// snapshot and on every connection-status change.
   ActiveRoomMeta get activeRoomMeta;
@@ -324,6 +327,11 @@ class ActionsRepository extends Repository implements IActionsRepository {
       (id) => ListCommands(id: id),
     );
     return result;
+  }
+
+  @override
+  Future<void> closeSession(String cwd) async {
+    await _dispatch<void>((id) => SessionClose(id: id, cwd: cwd));
   }
 
   Future<T> _dispatch<T>(ClientMessage Function(String id) builder) async {

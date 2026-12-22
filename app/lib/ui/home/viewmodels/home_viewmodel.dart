@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:app/data/actions/actions_repository.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/epk_encoding.dart';
@@ -23,14 +24,20 @@ class HomeViewModel extends ViewModel<HomeState> {
   final PairingStorage _storage;
   final Preferences _prefs;
   final ConnectionManager _conn;
+  final IActionsRepository? _actions;
   StreamSubscription<Map<String, PresenceState>>? _presenceSub;
   StreamSubscription<Map<String, List<RoomInfo>>>? _roomsSub;
   StreamSubscription<ConnectionStatus>? _statusSub;
   bool _relayConnected = false;
   bool _disposed = false;
 
-  HomeViewModel(this._storage, this._prefs, this._conn)
-    : super(const HomeLoading()) {
+  HomeViewModel(
+    this._storage,
+    this._prefs,
+    this._conn, {
+    IActionsRepository? actions,
+  }) : _actions = actions,
+       super(const HomeLoading()) {
     _relayConnected = _conn.status is StatusOnline;
     _load();
     _presenceSub = _conn.presenceStream.listen(_onPresence);
@@ -210,6 +217,15 @@ class HomeViewModel extends ViewModel<HomeState> {
   /// Long-press menu — rename a single room locally (Pi never sees it).
   Future<void> renameRoom(String epk, String roomId, String? name) =>
       _conn.setRoomLocalName(epk, roomId, name);
+
+  /// Long-press menu — stop + unregister the daemon session at [cwd].
+  Future<void> closeSession(String cwd) async {
+    final actions = _actions;
+    if (actions == null) {
+      throw const ActionFailure('Actions are not available');
+    }
+    await actions.closeSession(cwd);
+  }
 
   /// Long-press menu — delete a cached room locally. Caller should
   /// gate on `!isRoomLive` (only offline rooms can be removed).

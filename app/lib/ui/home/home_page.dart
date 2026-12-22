@@ -1,3 +1,4 @@
+import 'package:app/data/actions/actions_repository.dart' show ActionFailure;
 import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart' show RoomInfo;
@@ -409,6 +410,31 @@ class HomePage extends StatelessWidget {
               ),
               ListTile(
                 leading: Icon(
+                  LucideIcons.power,
+                  color: it.room.cwd == null ? colors.muted : colors.error,
+                ),
+                enabled: it.room.cwd != null,
+                title: Text(
+                  'Close session',
+                  style: TextStyle(
+                    color: it.room.cwd == null ? colors.muted : colors.error,
+                  ),
+                ),
+                subtitle: Text(
+                  it.room.cwd == null
+                      ? 'Folder path unknown'
+                      : 'Stop the daemon and remove it from this Mac',
+                  style: TextStyle(color: colors.muted, fontSize: 11),
+                ),
+                onTap: it.room.cwd == null
+                    ? null
+                    : () {
+                        Navigator.of(sheetCtx).pop();
+                        _confirmCloseSession(context, vm, it);
+                      },
+              ),
+              ListTile(
+                leading: Icon(
                   LucideIcons.trash2,
                   color: isLive ? colors.muted : colors.error,
                 ),
@@ -435,6 +461,61 @@ class HomePage extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _confirmCloseSession(
+    BuildContext context,
+    HomeViewModel vm,
+    HomeItem it,
+  ) async {
+    final cwd = it.room.cwd;
+    if (cwd == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) {
+        final colors = dCtx.colors;
+        return AlertDialog(
+          backgroundColor: colors.bg,
+          title: Text('Close session?', style: TextStyle(color: colors.text)),
+          content: Text(
+            'Stops the daemon session for "$cwd" on this Mac and unregisters '
+            'it. The conversation history stays on disk.',
+            style: TextStyle(color: colors.muted, fontSize: 12),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(false),
+              child: Text('Cancel', style: TextStyle(color: colors.muted)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(true),
+              child: Text(
+                'Close session',
+                style: TextStyle(color: colors.error),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok != true) return;
+    try {
+      await vm.closeSession(cwd);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Session closed')),
+      );
+    } on ActionFailure catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not close session: ${e.message}')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not close session: $e')),
+      );
+    }
   }
 
   Future<void> _promptRename(

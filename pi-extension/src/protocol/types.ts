@@ -211,6 +211,7 @@ export type ClientMessage =
   // Remote folder browsing & opening a new daemon session in an allowed root.
   | { type: "folders_list"; id: string; path?: string }
   | { type: "session_open_folder"; id: string; cwd: string; name?: string }
+  | { type: "session_close"; id: string; cwd: string }
   // Slash-command discovery + explicit invocation from the app picker.
   | { type: "list_commands"; id: string }
   | { type: "command_invoke"; id: string; text: string };
@@ -405,7 +406,8 @@ export type ActionName =
   | "model_set"
   | "thinking_set"
   | "folders_list"
-  | "session_open_folder";
+  | "session_open_folder"
+  | "session_close";
 
 /**
  * Plan/28 — Mirror of the SDK's `ThinkingLevel` (defined in
