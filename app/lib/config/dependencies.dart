@@ -149,6 +149,7 @@ Future<void> setupDependencies() async {
       _injector.get<Preferences>(),
       _injector.get<ConnectionManager>(),
       actions: _injector.get<IActionsRepository>(),
+      sync: _injector.get<SyncService>(),
     ),
   );
   _injector.addViewModel<SettingsViewModel>(

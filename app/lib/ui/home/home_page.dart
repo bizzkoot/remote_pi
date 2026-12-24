@@ -372,6 +372,9 @@ class HomePage extends StatelessWidget {
           room: it.room,
           onOpen: () => _open(context, vm, it.peer, it.room),
           onLongPress: () => _showSessionMenu(context, vm, it, isLive: isLive),
+          onActivate: !isLive && !isReconnecting && it.room.cwd != null
+              ? () => _activate(context, vm, it)
+              : null,
         ),
         Divider(color: colors.border, height: 1),
       ],
@@ -461,6 +464,33 @@ class HomePage extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// Terminal icon on an offline tile: ask the host to start the daemon for
+  /// the same folder again. The room re-announces itself and the dot turns
+  /// green — no navigation, same as the Open folder sheet.
+  Future<void> _activate(
+    BuildContext context,
+    HomeViewModel vm,
+    HomeItem it,
+  ) async {
+    final cwd = it.room.cwd;
+    if (cwd == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await vm.activateSession(cwd);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Starting session…')),
+      );
+    } on ActionFailure catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not start session: ${e.message}')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not start session: $e')),
+      );
+    }
   }
 
   Future<void> _confirmCloseSession(

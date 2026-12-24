@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:app/data/actions/actions_repository.dart';
 import 'package:app/data/preferences/preferences.dart';
+import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/epk_encoding.dart';
 import 'package:app/pairing/storage.dart';
@@ -25,6 +26,7 @@ class HomeViewModel extends ViewModel<HomeState> {
   final Preferences _prefs;
   final ConnectionManager _conn;
   final IActionsRepository? _actions;
+  final SyncService? _sync;
   StreamSubscription<Map<String, PresenceState>>? _presenceSub;
   StreamSubscription<Map<String, List<RoomInfo>>>? _roomsSub;
   StreamSubscription<ConnectionStatus>? _statusSub;
@@ -36,7 +38,9 @@ class HomeViewModel extends ViewModel<HomeState> {
     this._prefs,
     this._conn, {
     IActionsRepository? actions,
+    SyncService? sync,
   }) : _actions = actions,
+       _sync = sync,
        super(const HomeLoading()) {
     _relayConnected = _conn.status is StatusOnline;
     _load();
@@ -225,6 +229,21 @@ class HomeViewModel extends ViewModel<HomeState> {
       throw const ActionFailure('Actions are not available');
     }
     await actions.closeSession(cwd);
+  }
+
+  /// Start the daemon for an offline room's folder. The host reuses the
+  /// existing daemon id for the same cwd (`session_open_folder`), so this
+  /// brings the cached room back online instead of spawning a duplicate.
+  Future<void> activateSession(String cwd) async {
+    final sync = _sync;
+    if (sync == null) {
+      throw const ActionFailure('Folder sessions are not available');
+    }
+    try {
+      await sync.openFolderSession(cwd);
+    } on StateError {
+      throw const ActionFailure('Not connected to the relay');
+    }
   }
 
   /// Long-press menu — delete a cached room locally. Caller should

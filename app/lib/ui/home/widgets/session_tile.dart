@@ -2,6 +2,7 @@ import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// A row in the Home list.
 ///
@@ -30,6 +31,9 @@ class SessionTile extends StatelessWidget {
   /// dialog (rename + delete-offline). Optional; when null the tile
   /// only responds to tap.
   final VoidCallback? onLongPress;
+  /// Offline rooms: start the daemon for the same folder again. Null
+  /// hides the icon (room already live, relay down, or cwd unknown).
+  final VoidCallback? onActivate;
 
   const SessionTile({
     super.key,
@@ -41,6 +45,7 @@ class SessionTile extends StatelessWidget {
     this.isWorking = false,
     this.isSelected = false,
     this.onLongPress,
+    this.onActivate,
   });
 
   @override
@@ -73,6 +78,19 @@ class SessionTile extends StatelessWidget {
                 Expanded(
                   child: _TitleBlock(peer: peer, room: room),
                 ),
+                if (onActivate != null)
+                  IconButton(
+                    tooltip: 'Activate session',
+                    onPressed: onActivate,
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 36,
+                      minHeight: 36,
+                    ),
+                    iconSize: 18,
+                    icon: Icon(LucideIcons.terminal, color: colors.accent),
+                  ),
                 _PresenceDot(
                   isLive: isLive,
                   isReconnecting: isReconnecting,
