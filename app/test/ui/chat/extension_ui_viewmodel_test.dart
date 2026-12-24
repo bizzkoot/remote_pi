@@ -219,14 +219,16 @@ void main() {
   );
 
   test(
-    'unmatched notify is ignored; new request replaces the pending one',
+    'unmatched notify surfaces as a notice; new request replaces the pending one',
     () async {
       final h = await harness();
 
       h.ch.push(_request('tool:f1'));
       await Future<void>.delayed(const Duration(milliseconds: 30));
 
-      // Notify for some other id → no effect on the open modal.
+      // Notify for some other id → no effect on the open modal, but it does
+      // surface as a chat notice (host reply for a command that never reached
+      // the agent).
       h.ch.push(
         const ExtensionUiRequest(
           id: 'other',
@@ -239,6 +241,9 @@ void main() {
       var state = h.vm.state as ChatReady;
       expect(state.pendingUiRequest?.id, 'tool:f1');
       expect(state.pendingUiError, isNull);
+      expect(state.notice, 'noise');
+      expect(state.noticeIsError, isTrue);
+      expect(state.noticeSeq, 1);
 
       // A new interactive request replaces the pending one (and clears errors).
       h.ch.push(_request('tool:f2'));

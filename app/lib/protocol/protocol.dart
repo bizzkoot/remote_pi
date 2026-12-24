@@ -1468,12 +1468,28 @@ class CommandInfo {
   final String name;
   final String? description;
   final String source;
-  const CommandInfo({required this.name, this.description, required this.source});
+  /// Argument hint shown next to the name, e.g. "[instructions]".
+  final String? args;
+  /// True when the command only runs in the Pi terminal on the host.
+  final bool terminalOnly;
+  /// App-side surface the command maps to (model/thinking/name/fork/resume/…).
+  final String? picker;
+  const CommandInfo({
+    required this.name,
+    this.description,
+    required this.source,
+    this.args,
+    this.terminalOnly = false,
+    this.picker,
+  });
 
   factory CommandInfo.fromJson(Map<String, dynamic> j) => CommandInfo(
     name: j['name'] as String,
     description: j['description'] as String?,
     source: (j['source'] as String?) ?? '',
+    args: j['args'] as String?,
+    terminalOnly: j['terminal_only'] == true,
+    picker: j['picker'] as String?,
   );
 }
 

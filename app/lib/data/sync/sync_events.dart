@@ -18,3 +18,12 @@ class PeerWentOffline extends SessionEvent {
   final String rawReason;
   const PeerWentOffline(this.rawReason);
 }
+
+/// A host notice for a command that never reached the agent: an RPC builtin
+/// result (`/session`, `/name`, `/clone` …) or a TUI-only rejection. The chat
+/// surfaces it as a toast instead of opening a modal or a chat bubble.
+class SlashNotice extends SessionEvent {
+  final String message;
+  final bool isError;
+  const SlashNotice(this.message, {this.isError = false});
+}

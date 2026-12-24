@@ -52,6 +52,12 @@ class ChatViewModel extends ViewModel<ChatState> {
   // / resolved). Surfaced to the modal so the user can retry instead of staring
   // at a closed/dismissed flow that's still blocked on desktop.
   String? _pendingUiError;
+  // Host notice for a command that never reached the agent (RPC builtin result
+  // or a TUI-only rejection). `_noticeSeq` bumps per notice so repeats still
+  // toast.
+  String? _notice;
+  bool _noticeIsError = false;
+  int _noticeSeq = 0;
   RuntimeRecord _runtime = const RuntimeRecord();
   bool _pairingRevoked = false;
   String? _peerOfflineReason;
@@ -240,6 +246,10 @@ class ChatViewModel extends ViewModel<ChatState> {
       _pairingRevoked = true;
     } else if (e is PeerWentOffline) {
       _peerOfflineReason = e.rawReason;
+    } else if (e is SlashNotice) {
+      _notice = e.message;
+      _noticeIsError = e.isError;
+      _noticeSeq++;
     }
     _recompute();
   }
@@ -266,8 +276,19 @@ class ChatViewModel extends ViewModel<ChatState> {
           _pendingUiRequest = null;
           _pendingUiError = null;
         }
+      } else {
+        // Stand-alone notice (no ask flow waiting on it): a host reply for a
+        // command that never reached the agent — `/session` stats, `/name`,
+        // a TUI-only rejection. Toast it instead of dropping it.
+        final text = req.message ?? '';
+        if (text.isNotEmpty) {
+          _notice = text;
+          _noticeIsError =
+              req.notifyType == 'error' || req.notifyType == 'warning';
+          _noticeSeq++;
+        }
       }
-      // Unmatched notifies (stand-alone notices) are ignored in v1.
+      // Unmatched notifies without text are dropped.
     } else {
       _pendingUiRequest = req;
       _pendingUiError = null;
@@ -308,6 +329,9 @@ class ChatViewModel extends ViewModel<ChatState> {
       queuedMessages: _queuedMessages,
       pendingUiRequest: _pendingUiRequest,
       pendingUiError: _pendingUiError,
+      notice: _notice,
+      noticeIsError: _noticeIsError,
+      noticeSeq: _noticeSeq,
     );
   }
 

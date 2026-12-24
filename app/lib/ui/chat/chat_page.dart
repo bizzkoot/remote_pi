@@ -85,6 +85,17 @@ class ChatPage extends StatelessWidget {
       ),
     );
 
+    // Host notices for commands that never reach the agent (`/session` stats,
+    // TUI-only rejections) arrive as a state field; a tiny listener turns each
+    // new `noticeSeq` into a toast.
+    final readyNotices = state is ChatReady ? state : null;
+    final toast = _NoticeToast(
+      seq: readyNotices?.noticeSeq ?? 0,
+      message: readyNotices?.notice,
+      isError: readyNotices?.noticeIsError ?? false,
+      child: scaffold,
+    );
+
     // Plan/57 — an interactive extension_ui_request (ask_user via pi-ask)
     // renders as a full-screen modal layered ABOVE the Scaffold. Purely
     // reactive: the overlay leaves the tree when the pending request clears
@@ -93,10 +104,10 @@ class ChatPage extends StatelessWidget {
     // end.
     final ready = state is ChatReady ? state : null;
     final uiRequest = ready?.pendingUiRequest;
-    if (uiRequest == null) return scaffold;
+    if (uiRequest == null) return toast;
     return Stack(
       children: [
-        scaffold,
+        toast,
         Positioned.fill(
           // Keyed by request id: a new flow must get a fresh State — question
           // ids repeat across flows (e.g. "goal"), so reusing the State would
@@ -749,4 +760,49 @@ class _InfoRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Turns a new [ChatViewModel] host notice into a toast. Stateless pass-through
+/// when there is nothing new, so the chat subtree never rebuilds needlessly.
+class _NoticeToast extends StatefulWidget {
+  final int seq;
+  final String? message;
+  final bool isError;
+  final Widget child;
+
+  const _NoticeToast({
+    required this.seq,
+    required this.message,
+    required this.isError,
+    required this.child,
+  });
+
+  @override
+  State<_NoticeToast> createState() => _NoticeToastState();
+}
+
+class _NoticeToastState extends State<_NoticeToast> {
+  late int _seenSeq = widget.seq;
+
+  @override
+  void didUpdateWidget(covariant _NoticeToast oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final message = widget.message;
+    if (widget.seq == _seenSeq || message == null || message.isEmpty) return;
+    _seenSeq = widget.seq;
+    final messenger = ScaffoldMessenger.of(context);
+    final colors = context.colors;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: widget.isError ? colors.error : colors.surface,
+          duration: const Duration(seconds: 6),
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

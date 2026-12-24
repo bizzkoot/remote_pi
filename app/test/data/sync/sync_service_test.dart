@@ -8,6 +8,7 @@ import 'package:app/data/local/boxes.dart';
 import 'package:app/data/local/records/message_record.dart';
 import 'package:app/data/local/records/session_index_record.dart';
 import 'package:app/data/repositories/session_read_repository.dart';
+import 'package:app/data/sync/sync_events.dart';
 import 'package:app/data/sync/sync_service.dart';
 import 'package:app/data/transport/channel.dart';
 import 'package:app/data/transport/connection_manager.dart';
@@ -107,6 +108,40 @@ void main() {
         ? SessionIndexRecord.fromJson(raw.cast<String, dynamic>())
         : null;
   }
+
+  // A slash command the host declines (TUI-only builtin, RPC failure) answers
+  // with action_error instead of an echo: the optimistic bubble must not spin
+  // forever, and the reason must reach the UI as a notice.
+  test('command_invoke declined by the host drops the bubble and notices', () async {
+    final s = await setup();
+    final notices = <SlashNotice>[];
+    final sub = s.sync.events.listen((e) {
+      if (e is SlashNotice) notices.add(e);
+    });
+
+    await s.sync.sendSlashCommand('/tree');
+    await _settle();
+    final id = (s.ch.sent.whereType<CommandInvoke>().last).id;
+    expect(messages(s.epk).any((r) => r.id == id), isTrue);
+
+    s.ch.push(
+      ActionError(
+        inReplyTo: id,
+        action: ActionName.sessionCompact,
+        rawAction: 'session_compact',
+        error: '/tree is only available in the Pi terminal on your Mac.',
+      ),
+    );
+    await _settle();
+
+    expect(messages(s.epk).any((r) => r.id == id), isFalse);
+    expect(notices, hasLength(1));
+    expect(notices.single.isError, isTrue);
+    expect(notices.single.message, contains('terminal'));
+    await sub.cancel();
+    s.conn.dispose();
+    s.sync.dispose();
+  });
 
   test(
     'user_message echo writes one MessageRecord + updates the index',

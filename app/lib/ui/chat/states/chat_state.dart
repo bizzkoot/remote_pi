@@ -56,6 +56,13 @@ class ChatReady extends ChatState {
   /// dead end when pi-ask rejects an answer.
   final String? pendingUiError;
 
+  /// Host notice for a command that never reaches the agent (RPC builtin
+  /// result like `/session`, or a TUI-only rejection). [noticeSeq] bumps on
+  /// every new notice so repeats of the same text still toast.
+  final String? notice;
+  final bool noticeIsError;
+  final int noticeSeq;
+
   String? get queuedText =>
       queuedMessages.isEmpty ? null : queuedMessages.first.text;
 
@@ -70,6 +77,9 @@ class ChatReady extends ChatState {
     this.queuedMessages = const [],
     this.pendingUiRequest,
     this.pendingUiError,
+    this.notice,
+    this.noticeIsError = false,
+    this.noticeSeq = 0,
   });
 
   ChatReady copyWith({
@@ -88,6 +98,9 @@ class ChatReady extends ChatState {
     bool clearPendingUiRequest = false,
     String? pendingUiError,
     bool clearPendingUiError = false,
+    String? notice,
+    bool? noticeIsError,
+    int? noticeSeq,
   }) =>
       ChatReady(
         messages: messages ?? this.messages,
@@ -108,6 +121,9 @@ class ChatReady extends ChatState {
         pendingUiError: clearPendingUiError
             ? null
             : (pendingUiError ?? this.pendingUiError),
+        notice: notice ?? this.notice,
+        noticeIsError: noticeIsError ?? this.noticeIsError,
+        noticeSeq: noticeSeq ?? this.noticeSeq,
       );
 
   @override
@@ -122,7 +138,8 @@ class ChatReady extends ChatState {
       other.isWorking == isWorking &&
       other.queuedMessages == queuedMessages &&
       other.pendingUiRequest == pendingUiRequest &&
-      other.pendingUiError == pendingUiError;
+      other.pendingUiError == pendingUiError &&
+      other.noticeSeq == noticeSeq;
 
   @override
   int get hashCode => Object.hash(
@@ -136,6 +153,7 @@ class ChatReady extends ChatState {
         queuedMessages,
         pendingUiRequest,
         pendingUiError,
+        noticeSeq,
       );
 }
 

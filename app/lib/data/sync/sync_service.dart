@@ -58,6 +58,10 @@ class SyncService extends Service {
   final StreamController<SessionEvent> _eventController =
       StreamController<SessionEvent>.broadcast();
 
+  /// Ids of in-flight `command_invoke` sends, used to recognise the host's
+  /// `action_ok`/`action_error` reply for a slash command.
+  final Set<String> _pendingSlashIds = {};
+
   // Plan/57 — transient interactive extension prompts (ask_user via pi-ask).
   // Never persisted (live UI requests, not chat history); surfaced to the
   // ChatViewModel, which opens a full-screen modal.
@@ -248,6 +252,9 @@ class SyncService extends Service {
     final epk = _activeEpk;
     final id = _newId();
     final now = DateTime.now();
+    // Builtins answered by the host without an echo (RPC results, TUI-only
+    // rejections) reply with action_ok/action_error for this id.
+    _pendingSlashIds.add(id);
     if (epk != null) {
       await _upsert(
         MsgRole.user,
@@ -732,9 +739,25 @@ class SyncService extends Service {
       case CommandsList():
         break;
       case ActionOk(:final inReplyTo):
+        if (_pendingSlashIds.remove(inReplyTo)) break;
         final c = _pendingFolderActions.remove(inReplyTo);
         if (c != null && !c.isCompleted) c.complete(null);
       case ActionError(:final inReplyTo, :final error):
+        if (_pendingSlashIds.remove(inReplyTo)) {
+          // The host declined the command outright: drop the optimistic bubble
+          // (it will never be echoed) and say why.
+          // ignore: discarded_futures
+          _removeById(inReplyTo);
+          if (_streaming?.inReplyTo == inReplyTo) _emitStreaming(null);
+          if (_workingReplyTo == inReplyTo) _setWorking(false);
+          _eventController.add(
+            SlashNotice(
+              error.isEmpty ? 'Command failed' : error,
+              isError: true,
+            ),
+          );
+          break;
+        }
         final c = _pendingFolderActions.remove(inReplyTo);
         if (c != null && !c.isCompleted) {
           c.completeError(

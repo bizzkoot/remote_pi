@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:app/config/dependencies.dart';
 import 'package:app/data/actions/actions_repository.dart' show ActionFailure;
+import 'package:app/domain/session_state.dart' show AssistantMsg;
 import 'package:app/protocol/protocol.dart';
 import 'package:app/routing/adaptive.dart';
 import 'package:app/ui/chat/quick_actions/viewmodels/quick_actions_viewmodel.dart';
 import 'package:app/ui/chat/quick_actions/widgets/dismiss_on_session_change.dart';
+import 'package:app/ui/chat/quick_actions/widgets/model_picker_sheet.dart';
+import 'package:app/ui/chat/states/chat_state.dart';
 import 'package:app/ui/chat/viewmodels/chat_viewmodel.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
@@ -99,17 +103,53 @@ class _SlashCommandsSheetBodyState extends State<SlashCommandsSheetBody> {
     var raw = _controller.text.trim();
     if (raw.startsWith('/')) raw = raw.substring(1);
     final q = raw.split(RegExp(r'\s+')).first.toLowerCase();
-    if (q.isEmpty) return _commands;
-    return _commands
+    // Terminal-only commands sort last: they are listed (so the app is honest
+    // about the host's catalogue) but cannot run from the phone.
+    int rank(CommandInfo c) => c.terminalOnly ? 1 : 0;
+    if (q.isEmpty) {
+      return [..._commands]..sort((a, b) => rank(a).compareTo(rank(b)));
+    }
+    final matches = _commands
         .where(
           (c) =>
               c.name.toLowerCase().startsWith(q) ||
               c.name.toLowerCase().contains(q),
         )
         .toList();
+    matches.sort((a, b) => rank(a).compareTo(rank(b)));
+    return matches;
   }
 
-  void _pick(CommandInfo command) {
+  Future<void> _pick(CommandInfo command) async {
+    // A command the host advertises as having a native app surface: use the
+    // app's own picker instead of sending text the host cannot answer.
+    if (command.picker == 'model' && command.source == 'builtin') {
+      final vm = context.read<QuickActionsViewModel>();
+      Navigator.of(context).pop();
+      await showModelPickerSheet(context, vm: vm);
+      return;
+    }
+    if (command.picker == 'copy' && command.source == 'builtin') {
+      final messenger = ScaffoldMessenger.of(context);
+      final state = widget.chat.state;
+      final last = state is ChatReady
+          ? state.messages.whereType<AssistantMsg>().lastOrNull
+          : null;
+      if (last == null || last.text.isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Nothing to copy yet')),
+        );
+        return;
+      }
+      await Clipboard.setData(ClipboardData(text: last.text));
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      messenger.showSnackBar(const SnackBar(content: Text('Copied reply')));
+      return;
+    }
+
+    // Every other command takes an argument (or none): prefill the composer so
+    // the user can type the rest before running it.
     final text = '/${command.name} ';
     _controller.value = TextEditingValue(
       text: text,
@@ -280,38 +320,54 @@ class _SlashCommandsSheetBodyState extends State<SlashCommandsSheetBody> {
                             Divider(color: colors.border, height: 1),
                         itemBuilder: (ctx, i) {
                           final command = filtered[i];
+                          final disabled = command.terminalOnly;
+                          final title = command.args == null
+                              ? '/${command.name}'
+                              : '/${command.name} ${command.args}';
                           return ListTile(
                             key: Key('slash-command-${command.name}'),
                             dense: true,
+                            enabled: !disabled,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 20,
                               vertical: 2,
                             ),
                             title: Text(
-                              '/${command.name}',
+                              title,
                               style: TextStyle(
                                 fontFamily: kMonoFamily,
                                 fontSize: 13,
-                                color: colors.text,
+                                color: disabled ? colors.muted2 : colors.text,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            subtitle: command.description == null
+                            subtitle: (command.description == null &&
+                                    !disabled)
                                 ? null
                                 : Text(
-                                    command.description!,
+                                    disabled
+                                        ? '${command.description ?? ''} — Mac terminal only'
+                                        : command.description!,
                                     style: TextStyle(
                                       fontFamily: kMonoFamily,
                                       fontSize: 11,
                                       color: colors.muted,
                                     ),
                                   ),
-                            trailing: Icon(
-                              LucideIcons.cornerDownLeft,
-                              size: 15,
-                              color: colors.muted2,
-                            ),
-                            onTap: _sending ? null : () => _pick(command),
+                            trailing: disabled
+                                ? Icon(
+                                    LucideIcons.laptop,
+                                    size: 15,
+                                    color: colors.muted2,
+                                  )
+                                : Icon(
+                                    LucideIcons.cornerDownLeft,
+                                    size: 15,
+                                    color: colors.muted2,
+                                  ),
+                            onTap: (_sending || disabled)
+                                ? null
+                                : () => _pick(command),
                           );
                         },
                       ),
