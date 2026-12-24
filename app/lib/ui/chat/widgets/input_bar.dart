@@ -64,6 +64,10 @@ class InputBar extends StatefulWidget {
   /// button (offline/streaming); vision/has-image gating is internal.
   final VoidCallback? onOpenAttach;
 
+  /// False → Enter/Shift+Enter both insert a newline; only the send button
+  /// sends (Settings → "Send on Enter").
+  final bool enterToSend;
+
   const InputBar({
     super.key,
     required this.onSend,
@@ -80,6 +84,7 @@ class InputBar extends StatefulWidget {
     this.onOpenAttach,
     this.disabled = false,
     this.streaming = false,
+    this.enterToSend = true,
   });
 
   @override
@@ -189,10 +194,10 @@ class _InputBarState extends State<InputBar> {
     if (widget.disabled || !_controller.value.composing.isCollapsed) {
       return KeyEventResult.ignored;
     }
-    if (HardwareKeyboard.instance.isShiftPressed) {
-      // Shift+Enter → newline. Inserted explicitly (and consumed) so the
-      // behaviour is identical on every platform instead of depending on
-      // the framework's default multiline key handling.
+    if (!widget.enterToSend || HardwareKeyboard.instance.isShiftPressed) {
+      // Newline. Inserted explicitly (and consumed) so the behaviour is
+      // identical on every platform instead of depending on the framework's
+      // default multiline key handling.
       _insertNewlineAtCursor();
       return KeyEventResult.handled;
     }

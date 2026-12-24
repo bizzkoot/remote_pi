@@ -57,6 +57,17 @@ void main() {
     test('defaults to hideToolCalls=false before load()', () {
       final p = Preferences(_FakeSecureStorage());
       expect(p.hideToolCalls, isFalse);
+      expect(p.enterToSend, isTrue);
+    });
+
+    test('enterToSend persists false and reloads', () async {
+      final store = _FakeSecureStorage();
+      final p = Preferences(store);
+      await p.setEnterToSend(false);
+      expect(await store.read(key: 'prefs.enter_to_send'), 'false');
+      final p2 = Preferences(store);
+      await p2.load();
+      expect(p2.enterToSend, isFalse);
     });
 
     test('load() hydrates from storage', () async {

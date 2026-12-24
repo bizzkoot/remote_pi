@@ -444,6 +444,7 @@ class ChatPage extends StatelessWidget {
           isPeerOffline ||
           isPresenceOffline,
       streaming: isWorking,
+      enterToSend: context.watch<Preferences>().enterToSend,
       onCancel: cancelId != null ? () => vm.cancel(cancelId) : null,
       onOpenQuickActions: actionsEnabled
           ? () => showQuickActionsSheet(context)

@@ -341,6 +341,23 @@ class _DisplaySection extends StatelessWidget {
           value: prefs.hideToolCalls,
           onChanged: (v) => prefs.setHideToolCalls(v),
         ),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+          activeThumbColor: colors.accent,
+          title: Text(
+            'Send on Enter',
+            style: context.typo.sansBody.copyWith(color: colors.text),
+          ),
+          subtitle: Text(
+            'Off: Enter adds a new line — send with the send button.',
+            style: context.typo.sansBody.copyWith(
+              color: colors.muted,
+              fontSize: 12,
+            ),
+          ),
+          value: prefs.enterToSend,
+          onChanged: (v) => prefs.setEnterToSend(v),
+        ),
         const SizedBox(height: 8),
       ],
     );
