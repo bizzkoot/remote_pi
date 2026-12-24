@@ -240,6 +240,7 @@ export class Supervisor {
       case "restart_all":  return this._opRestartAll();
       case "restart":      return this._opRestart(req.id);
       case "send":         return this._opSend(req.id, req.text);
+      case "rpc":          return await this._opRpc(req.id, req.command, req.timeout_ms);
       case "register":     return this._opRegister(req.cwd);
       case "unregister":   return this._opUnregister(req.id);
       case "cron_add":     return this._opCronAdd(req);
@@ -380,6 +381,29 @@ export class Supervisor {
     }
     const ok = slot.child.sendPrompt(text);
     return { ok: true, data: { id, delivered: ok } };
+  }
+
+  /**
+   * Forwards one Pi RPC command to the child and returns its `response` line.
+   * The child is a `pi --mode rpc` process, so this is the native path for
+   * builtins the extension API doesn't expose.
+   */
+  private async _opRpc(
+    id: string,
+    command: Record<string, unknown>,
+    timeoutMs?: number,
+  ): Promise<ControlReply<unknown>> {
+    const slot = this.children.get(id);
+    if (typeof command?.["type"] !== "string") {
+      return { ok: false, error: "rpc command requires a string `type`" };
+    }
+    if (!slot) return { ok: false, error: `daemon ${id} not running` };
+    try {
+      const response = await slot.child.requestRpc(command, timeoutMs);
+      return { ok: true, data: { id, response } };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
   }
 
   private _opRegister(rawCwd: string): ControlReply<unknown> {

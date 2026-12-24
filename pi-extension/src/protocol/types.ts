@@ -194,7 +194,7 @@ export type ClientMessage =
   // `action_error` back. Visible side-effects (chat output, model change
   // broadcasts, compaction notice) still flow through the normal channels.
   | { type: "session_new"; id: string }
-  | { type: "session_compact"; id: string }
+  | { type: "session_compact"; id: string; custom_instructions?: string }
   | { type: "model_set"; id: string; provider: string; model_id: string }
   | { type: "thinking_set"; id: string; level: ThinkingLevel }
   | { type: "list_models"; id: string }
@@ -384,6 +384,12 @@ export interface WireCommand {
   name: string;
   description?: string;
   source: WireCommandSource;
+  /** Argument hint, e.g. "[instructions]". */
+  args?: string;
+  /** True when the command only runs in the Pi terminal on the host. */
+  terminal_only?: boolean;
+  /** App-side surface for commands the phone renders natively. */
+  picker?: "model" | "thinking" | "name" | "fork" | "resume" | "copy" | "settings";
 }
 
 /** Plan/73 — why a `file_request` failed. Closed union: both sides switch on it. */
@@ -403,6 +409,7 @@ export type FileErrorReason =
 export type ActionName =
   | "session_new"
   | "session_compact"
+  | "session_reload"
   | "model_set"
   | "thinking_set"
   | "folders_list"

@@ -278,6 +278,37 @@ O SDK `@mariozechner/pi-coding-agent` não expõe API genérica de invocação d
 
 Detalhes em `plan/28-pi-commands.md`.
 
+### Slash commands (picker do app + builtins do Pi)
+
+O picker do app reusa `list_commands` / `command_invoke` (adicionados no fork) e
+ganha o roteamento dos builtins do **TUI** — que não existem no SDK, só em
+`modes/interactive/interactive-mode.js`. O mapa vive em
+`pi-extension/src/slash/builtins.ts` (única fonte de verdade) e classifica cada
+command em uma rota:
+
+| Rota | Como executa | Exemplos |
+|---|---|---|
+| `ctx` | ação in-process no ctx da extensão (`action_ok`/`action_error`) | `/compact [instructions]`, `/new`, `/reload` |
+| `rpc` | `pi --mode rpc` do child, via `{op:"rpc"}` no supervisor | `/name`, `/session`, `/clone`, `/fork <id>`, `/resume <path>`, `/export` |
+| `app` | UI nativa do app (picker de modelo, clipboard, …) | `/model`, `/thinking`, `/copy`, `/settings` |
+| `terminal` | recusado com aviso — nunca vira texto pro modelo | `/tree`, `/share`, `/login`, `/hotkeys`, … |
+
+`list_commands` devolve `WireCommand` com `source: "builtin"`, `args?`,
+`terminal_only?` e `picker?`. `command_invoke` (e um `user_message` começando
+com `/`) passa pelo mesmo router — o app nunca interpreta sintaxe de slash.
+
+Respostas que **não** viram turno do agente (resultado de RPC e recusa de
+command terminal-only) chegam como `extension_ui_request` `method:"notify"`
+sem `ask` aberto; o app mostra como toast. `action_error` com `in_reply_to` de
+um `command_invoke` remove o balão otimista e explica o motivo.
+
+Após um builtin que troca a sessão (`fork`/`clone`/`resume`) a extensão re-lê o
+histórico do Pi (`get_messages`) e reenvia `session_history` — o app substitui o
+cache inteiro, igual ao `session_sync`.
+
+Ainda sem picker no app: `/fork` e `/resume` sem argumento pedem o id/path
+(dados que só aparecem no terminal do Mac).
+
 ---
 
 ## Imagens (plan/30)

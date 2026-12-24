@@ -203,3 +203,54 @@ describe("RpcChild — isBusy", () => {
     expect(await child.refreshBusy(200)).toBe(false);
   });
 });
+
+/**
+ * Generic RPC passthrough: the daemon child is `pi --mode rpc`, so replaying a
+ * command on its stdin is how the app reaches builtins the extension API does
+ * not expose (fork, clone, switch_session, set_session_name, ...).
+ */
+describe.skipIf(process.platform === "win32")("RpcChild — requestRpc", () => {
+  let dir: string;
+  afterEach(() => {
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* best-effort */ }
+  });
+
+  function stubChild(script: string): RpcChild {
+    dir = mkdtempSync(join(tmpdir(), "pi-rpc-passthrough-"));
+    const stub = join(dir, "stub.mjs");
+    writeFileSync(stub, "#!/usr/bin/env node\n" + script);
+    chmodSync(stub, 0o755);
+    const child = new RpcChild({ piBin: stub, extensionPath: "/x", cwd: dir });
+    child.spawn();
+    return child;
+  }
+
+  test("resolves with the matching response line only", async () => {
+    const child = stubChild(
+      "process.stdin.setEncoding('utf8');let b='';" +
+      "process.stdin.on('data',c=>{b+=c;let n;while((n=b.indexOf('\\n'))>=0){const l=b.slice(0,n);b=b.slice(n+1);" +
+      "const m=JSON.parse(l);" +
+      "if(m.type==='set_session_name'){" +
+      "process.stdout.write(JSON.stringify({type:'response',command:'other',id:'unrelated',success:true})+'\\n');" +
+      "process.stdout.write(JSON.stringify({type:'response',command:'set_session_name',id:m.id,success:true,data:{name:m.name}})+'\\n');}" +
+      "}});setInterval(()=>{},1e9);\n",
+    );
+    await new Promise((r) => setTimeout(r, 80));
+    const res = await child.requestRpc({ type: "set_session_name", name: "demo" }, 2000);
+    expect(res).toMatchObject({ type: "response", success: true, data: { name: "demo" } });
+    await child.stop();
+  });
+
+  test("rejects when the child never answers", async () => {
+    const child = stubChild("setInterval(()=>{},1e9);\n");
+    await new Promise((r) => setTimeout(r, 80));
+    await expect(child.requestRpc({ type: "clone" }, 150)).rejects.toThrow(/timed out/i);
+    await child.stop();
+  });
+
+  test("rejects when the child is not running", async () => {
+    dir = mkdtempSync(join(tmpdir(), "pi-rpc-off-"));
+    const child = new RpcChild({ piBin: "/usr/bin/true", extensionPath: "/x", cwd: dir });
+    await expect(child.requestRpc({ type: "clone" })).rejects.toThrow(/not running/i);
+  });
+});

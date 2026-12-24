@@ -168,6 +168,15 @@ function parseGetStateResponse(line: string): { id?: string; isStreaming?: boole
   };
 }
 
+/** Id of a generic RPC `response` line, or null for any other line. */
+function parseRpcResponseId(line: string): string | null {
+  if (!line.includes('"response"')) return null;
+  let obj: unknown;
+  try { obj = JSON.parse(line); } catch { return null; }
+  const o = obj as { type?: unknown; id?: unknown };
+  return o.type === "response" && typeof o.id === "string" ? o.id : null;
+}
+
 /**
  * CLI args for the daemon's `pi --mode rpc` child.
  *
@@ -230,6 +239,8 @@ export class RpcChild extends EventEmitter {
   private _busy = false;
   /** In-flight `get_state` requests, keyed by request id. */
   private readonly _statePending = new Map<string, { resolve: (b: boolean) => void; timer: ReturnType<typeof setTimeout> }>();
+  /** In-flight generic RPC requests (fork/clone/switch_session/...), keyed by id. */
+  private readonly _rpcPending = new Map<string, { resolve: (r: unknown) => void; timer: ReturnType<typeof setTimeout> }>();
 
   constructor(private readonly opts: RpcChildOptions) {
     super();
@@ -372,6 +383,15 @@ export class RpcChild extends EventEmitter {
         pending.resolve(this._busy);
       }
     }
+    const rpcId = parseRpcResponseId(line);
+    if (rpcId) {
+      const pending = this._rpcPending.get(rpcId);
+      if (pending) {
+        clearTimeout(pending.timer);
+        this._rpcPending.delete(rpcId);
+        pending.resolve(JSON.parse(line));
+      }
+    }
     this.emit("stdout", line);
   }
 
@@ -400,6 +420,35 @@ export class RpcChild extends EventEmitter {
     });
   }
 
+  /**
+   * Sends an arbitrary Pi RPC command (see
+   * `@earendil-works/pi-coding-agent/dist/modes/rpc/rpc-types.d.ts`) and
+   * resolves with its `response` line. Gives the app the native builtins the
+   * extension API doesn't expose — fork, clone, switch_session,
+   * set_session_name, get_session_stats, export_html — without reimplementing
+   * them.
+   */
+  async requestRpc(command: Record<string, unknown>, timeoutMs = 8000): Promise<unknown> {
+    if (this._state !== "running" || !this.child?.stdin) {
+      throw new Error(`daemon is not running (state ${this._state})`);
+    }
+    const id = `rq-${Date.now()}-${Math.round(Math.random() * 1e6)}`;
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this._rpcPending.delete(id);
+        reject(new Error(`RPC ${String(command["type"])} timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+      this._rpcPending.set(id, { resolve, timer });
+      try {
+        this.child!.stdin!.write(JSON.stringify({ ...command, id }) + "\n");
+      } catch (e) {
+        clearTimeout(timer);
+        this._rpcPending.delete(id);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      }
+    });
+  }
+
   /** Test-only: feed a raw stdout line through the same handler. */
   _ingestStdoutForTest(line: string): void {
     this._handleStdoutLine(line);
@@ -422,6 +471,11 @@ export class RpcChild extends EventEmitter {
       p.resolve(false);
     }
     this._statePending.clear();
+    for (const p of this._rpcPending.values()) {
+      clearTimeout(p.timer);
+      p.resolve({ type: "response", success: false, error: "daemon exited" });
+    }
+    this._rpcPending.clear();
     this.emit("exit", { code, signal, isCrash } satisfies RpcChildExitEvent);
   }
 

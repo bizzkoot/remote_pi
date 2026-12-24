@@ -59,6 +59,7 @@ import {
 } from "./mesh/encoding.js";
 import { SelfRevoke } from "./mesh/self_revoke.js";
 import { resolveSlashCommand } from "./slash/expander.js";
+import { SLASH_BUILTINS } from "./slash/builtins.js";
 import type { MeshTopologySnapshot } from "./mesh/siblings.js";
 import type {
   ClientMessage,
@@ -67,6 +68,7 @@ import type {
   SessionHistoryEvent,
   ThinkingLevel,
   WireImage,
+  WireCommand,
   QueuedMessageItem,
 } from "./protocol/types.js";
 import { RelayClient, RoomAlreadyOpenError } from "./transport/relay_client.js";
@@ -666,6 +668,171 @@ function _contentFromUserMessage(
         { type: "text" as const, text: msg.text },
       ]
     : msg.text;
+}
+
+/**
+ * Shows a stand-alone notice in the app (and the Pi TUI when present) for
+ * commands that never reach the agent: RPC results, TUI-only rejections,
+ * picker hints. Reuses the existing `extension_ui_request` notify frame — the
+ * app surfaces it as a toast instead of waking a turn.
+ */
+function _notifyOwners(
+  message: string,
+  level: "info" | "warning" | "error" = "info",
+): void {
+  _broadcastToActive({
+    type: "extension_ui_request",
+    id: `slash-${Date.now()}-${Math.round(Math.random() * 1e6)}`,
+    method: "notify",
+    message,
+    notify_type: level,
+  });
+  _safeNotify(message, level);
+}
+
+/**
+ * Runs one Pi RPC command against our own daemon child through the supervisor,
+ * which owns the `pi --mode rpc` pipe. This is how the app reaches the builtins
+ * the extension API does not expose (fork, clone, switch_session,
+ * set_session_name, get_session_stats, export_html).
+ */
+async function _daemonRpc(command: Record<string, unknown>): Promise<unknown> {
+  const { callSupervisor } = await import("./daemon/client.js");
+  const { daemonIdForCwd } = await import("./daemon/id.js");
+  const id = daemonIdForCwd(process.cwd());
+  const data = await callSupervisor({ op: "rpc", id, command });
+  return (data as { response?: unknown })?.response;
+}
+
+/**
+ * Single entry point for every app-originated `/command`. Returns whether the
+ * agent still needs to be woken; side effects (ctx actions, RPC, notices) run
+ * here so `command_invoke` and `user_message` cannot drift.
+ */
+type SlashOutcome =
+  | { wake: false }
+  | { wake: true; text: string; expandSlash: boolean };
+
+function _applySlashRoute(
+  sender: PlainPeerChannel,
+  msgId: string,
+  rawText: string,
+  ctx: Pick<ExtensionContext, "abort">,
+): SlashOutcome {
+  const slash = resolveSlashCommand(
+    rawText,
+    _pi ? () => _pi!.getCommands() : undefined,
+  );
+
+  switch (slash.kind) {
+    case "none":
+      // Unknown `/x`, an extension command, or plain text — same as the TUI,
+      // let Pi's own prompt path resolve it.
+      return {
+        wake: true,
+        text: rawText,
+        expandSlash: rawText.trimStart().startsWith("/"),
+      };
+    case "expanded":
+      return { wake: true, text: slash.text, expandSlash: false };
+    case "action": {
+      if (slash.action === "session_reload") {
+        const actionCtx = (_lastCtx ?? _lastEventCtx) as { reload?: () => Promise<void> } | null;
+        if (!actionCtx?.reload) {
+          _notifyOwners(
+            "Reload needs a Pi command session — run /remote-pi once on the Mac first.",
+            "warning",
+          );
+          return { wake: false };
+        }
+        void actionCtx.reload().catch((e: unknown) => {
+          _notifyOwners(`Reload failed: ${String(e)}`, "error");
+        });
+        return { wake: false };
+      }
+      _echoUserMessage({ type: "user_message", id: msgId, text: rawText }, false);
+      _routeClientMessageFrom(
+        sender,
+        {
+          type: slash.action,
+          id: msgId,
+          ...(slash.customInstructions
+            ? { custom_instructions: slash.customInstructions }
+            : {}),
+        },
+        ctx,
+      );
+      return { wake: false };
+    }
+    case "model_set": {
+      _echoUserMessage({ type: "user_message", id: msgId, text: rawText }, false);
+      _routeClientMessageFrom(
+        sender,
+        {
+          type: "model_set",
+          id: msgId,
+          provider: slash.provider,
+          model_id: slash.modelId,
+        },
+        ctx,
+      );
+      return { wake: false };
+    }
+    case "thinking_set": {
+      _echoUserMessage({ type: "user_message", id: msgId, text: rawText }, false);
+      _routeClientMessageFrom(
+        sender,
+        {
+          type: "thinking_set",
+          id: msgId,
+          level: slash.level as ThinkingLevel,
+        },
+        ctx,
+      );
+      return { wake: false };
+    }
+    case "app":
+    case "terminal": {
+      _notifyOwners(slash.message, "warning");
+      return { wake: false };
+    }
+    case "rpc": {
+      const { commandName, command, summarize, replacesSession } = slash;
+      void (async () => {
+        try {
+          const response = await _daemonRpc(command);
+          const failed = (response as { success?: unknown } | null)?.success === false;
+          if (failed) {
+            const err = (response as { error?: unknown }).error;
+            _notifyOwners(
+              `/${commandName} failed: ${typeof err === "string" ? err : "unknown error"}`,
+              "error",
+            );
+            return;
+          }
+          _notifyOwners(summarize ? summarize(response) : `/${commandName} done`, "info");
+          if (replacesSession) {
+            // fork/clone/resume swap the session inside this process. Rebuild the
+            // mirror from Pi's OWN history (RPC get_messages) and fan it out, so
+            // every owner substitutes its cache with the new session's messages.
+            void (async () => {
+              try {
+                const history = await _daemonRpc({ type: "get_messages" });
+                const messages = (history as { data?: { messages?: unknown } } | null)?.data?.messages;
+                _resyncSessionFromMessages(Array.isArray(messages) ? messages : [], msgId);
+              } catch (e) {
+                _notifyOwners(`Could not load the new session history: ${String(e)}`, "warning");
+                _resetSessionForNew(msgId);
+              }
+            })();
+          }
+        } catch (e) {
+          _notifyOwners(`/${commandName} failed: ${String(e)}`, "error");
+        }
+      })();
+      return { wake: false };
+    }
+  }
 }
 
 function _echoUserMessage(msg: ClientUserMessage, forceSteer = false): void {
@@ -4562,27 +4729,15 @@ export function _routeClientMessageFrom(
         id: msg.id,
         text: msg.text,
       };
-      const slash = resolveSlashCommand(
-        rawText,
-        _pi ? () => _pi!.getCommands() : undefined,
-      );
-      if (slash.kind === "action") {
-        _echoUserMessage(echoMsg, false);
-        _routeClientMessageFrom(
-          sender,
-          { type: slash.action, id: msg.id },
-          ctx,
-        );
-        break;
-      }
-      const wakeText = slash.kind === "expanded" ? slash.text : rawText;
+      const routed = _applySlashRoute(sender, msg.id, rawText, ctx);
+      if (!routed.wake) break;
       const previousTurnId = _currentTurnId;
       if (_currentTurnId === null) _currentTurnId = msg.id;
       const wake = _wakeAgent(
-        wakeText,
+        routed.text,
         `app command id=${msg.id}`,
         "steer",
-        slash.kind === "none",
+        routed.expandSlash,
       );
       if (!wake.ok) {
         _currentTurnId = previousTurnId;
@@ -4629,29 +4784,17 @@ export function _routeClientMessageFrom(
         break;
       }
 
-      // MVP slash-command handling for in-stream app messages.
-      // Pi's ExtensionAPI.sendUserMessage() sets expandPromptTemplates: false,
-      // so /compact, /new, /skill:*, and prompt templates are otherwise sent
-      // verbatim as plain text. Resolve them here before waking the agent.
-      const slash = resolveSlashCommand(
-        msg.text,
-        _pi ? () => _pi!.getCommands() : undefined,
-      );
-      if (slash.kind === "action") {
-        _echoUserMessage(msg, false);
-        _routeClientMessageFrom(
-          sender,
-          { type: slash.action, id: msg.id },
-          ctx,
-        );
-        break;
-      }
+      // Slash routing for in-stream app messages. Pi's
+      // ExtensionAPI.sendUserMessage() sets expandPromptTemplates: false, so
+      // `/compact`, `/new`, `/skill:*`, prompt templates and the builtins the app
+      // reaches over RPC are resolved here before waking the agent.
+      const routed = _applySlashRoute(sender, msg.id, msg.text, ctx);
+      if (!routed.wake) break;
 
-      const wakeText = slash.kind === "expanded" ? slash.text : msg.text;
+      const wakeText = routed.text;
       // Unresolved `/...` (extension commands) must go through Pi's real
       // command path (expandPromptTemplates:true), not plain user text.
-      const expandExtensionSlash =
-        slash.kind === "none" && msg.text.trimStart().startsWith("/");
+      const expandExtensionSlash = routed.expandSlash;
       const previousTurnId = _currentTurnId;
       const seededTurnId = !shouldSteer || _currentTurnId === null;
       if (seededTurnId) {
@@ -4800,23 +4943,23 @@ export function _routeClientMessageFrom(
       );
       break;
     case "list_commands": {
-      // Full command catalogue visible to this Pi session: all registered
-      // extension commands (e.g. /model-cost, /remote-pi ...), prompt
-      // templates and skills, plus remote-pi's own built-in actions.
+      // Full command catalogue visible to this Pi session: the built-ins the app
+      // can route (see slash/builtins.ts, TUI-only ones flagged), then every
+      // registered extension command, prompt template and skill.
       let piCommands: Array<{ name: string; description?: string; source: string }> = [];
       try {
         piCommands = _pi?.getCommands?.() ?? [];
       } catch {
         piCommands = [];
       }
-      const out: Array<{
-        name: string;
-        description?: string;
-        source: "builtin" | "extension" | "prompt" | "skill";
-      }> = [
-        { name: "compact", description: "Manually compact the session context", source: "builtin" },
-        { name: "new", description: "Start a new session", source: "builtin" },
-      ];
+      const out: WireCommand[] = SLASH_BUILTINS.map((b) => ({
+        name: b.name,
+        description: b.description,
+        source: "builtin" as const,
+        ...(b.args ? { args: b.args } : {}),
+        ...(b.route === "terminal" ? { terminal_only: true } : {}),
+        ...(b.picker ? { picker: b.picker } : {}),
+      }));
       const seen = new Set(out.map((c) => c.name));
       for (const c of piCommands) {
         if (!c?.name || seen.has(c.name)) continue;
@@ -5023,6 +5166,29 @@ function _handleSessionSync(
  * channel only — see `_broadcastToActive`), this is an intentional fan-out:
  * a new session is global state, so every owner must see the reset.
  */
+/**
+ * After a session-replacing builtin (fork/clone/resume), swap the mirror for the
+ * NEW session's messages and broadcast the same `session_history` shape
+ * `session_sync` replies with. The app substitutes its local cache wholesale, so
+ * no app-side work is needed.
+ */
+function _resyncSessionFromMessages(messages: unknown[], inReplyTo: string): void {
+  _messageBuffer = messages as BufferMsg[];
+  _pendingSteers = [];
+  _lastConsumedSteerText = null;
+  _resetQueuedItems({ broadcast: true });
+  _sessionStartedAt = Date.now();
+  const allEvents = _mapAgentMessagesToEvents(_messageBuffer);
+  _broadcastToActive({
+    type: "session_history",
+    in_reply_to: inReplyTo,
+    session_started_at: _sessionStartedAt,
+    events: allEvents,
+    eos: true,
+    truncated: false,
+  });
+}
+
 function _resetSessionForNew(inReplyTo: string): void {
   _messageBuffer = [];
   _pendingSteers = [];

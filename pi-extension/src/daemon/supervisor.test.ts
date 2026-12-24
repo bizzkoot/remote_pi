@@ -159,6 +159,18 @@ describe("Supervisor — control UDS surface", () => {
     if (!r.ok) expect(r.error).toMatch(/not running/i);
   });
 
+  test("rpc to unknown daemon returns ok:false", async () => {
+    const r = await ask({ op: "rpc", id: "ffffffff", command: { type: "get_state" } });
+    expect(r).toMatchObject({ ok: false });
+    if (!r.ok) expect(r.error).toMatch(/not running/i);
+  });
+
+  test("rpc without a string `type` is rejected before touching the child", async () => {
+    const r = await ask({ op: "rpc", id: "ffffffff", command: {} });
+    expect(r).toMatchObject({ ok: false });
+    if (!r.ok) expect(r.error).toMatch(/type/i);
+  });
+
   test("unregister of unknown id returns removed:false (not an error)", async () => {
     const r = await ask({ op: "unregister", id: "ffffffff" });
     // Unregister is idempotent at the supervisor — it always returns ok:true

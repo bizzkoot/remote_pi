@@ -82,6 +82,8 @@ export interface ActionPi {
  */
 export interface ActionCtx {
   compact?: (options?: object) => void;
+  /** Reload extensions/skills/prompts/themes (ExtensionCommandContext only). */
+  reload?: () => Promise<void>;
   /**
    * Starts a new session. `withSession` is the SDK's blessed hook for
    * post-replacement work: it receives a FRESH, command-capable ctx bound to
@@ -191,12 +193,12 @@ export function handleSessionCompact(
     if (!ctx?.compact) throw new Error("compact unavailable (no active session ctx)");
     // Force the summary to English regardless of the conversation language —
     // the summary is surfaced to the app via the `compaction` message, which
-    // is an English-only surface. `customInstructions` is appended to the SDK's
-    // compaction prompt (best-effort: the model writes the summary).
-    ctx.compact({
-      customInstructions:
-        "Always write the compaction summary in English, even if the conversation is in another language.",
-    });
+    // is an English-only surface. `/compact <instructions>` appends the user's
+    // own instructions on top of that rule.
+    const english =
+      "Always write the compaction summary in English, even if the conversation is in another language.";
+    const extra = msg.custom_instructions?.trim();
+    ctx.compact({ customInstructions: extra ? `${english}\n\n${extra}` : english });
   });
 }
 

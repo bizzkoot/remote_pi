@@ -39,6 +39,11 @@ export type ControlRequest =
   | { op: "restart_all" }
   | { op: "restart"; id: string }
   | { op: "send"; id: string; text: string }
+  // Generic Pi RPC passthrough (fork / clone / switch_session / set_session_name /
+  // get_session_stats / export_html ...). The daemon child IS a `pi --mode rpc`
+  // process, so forwarding the command is how the app reaches builtins the
+  // extension API doesn't expose.
+  | { op: "rpc"; id: string; command: Record<string, unknown>; timeout_ms?: number }
   | { op: "register"; cwd: string }
   | { op: "unregister"; id: string }
   // ── cron (plan/39) ──
@@ -68,6 +73,7 @@ export interface ControlReplyShapes {
   restart_all: { restarted: string[] };
   restart: { id: string; state: DaemonState; restarted: boolean };
   send: { id: string; delivered: boolean };
+  rpc: { id: string; response: unknown };
   register: { id: string; cwd: string };
   unregister: { removed: boolean; cwd?: string };
   // ── cron (plan/39) ──
