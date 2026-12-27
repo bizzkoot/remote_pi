@@ -480,7 +480,9 @@ class SyncService extends Service {
     final room = _conn.requestRoomId;
     if (room == null) {
       _pendingFolderActions.remove(id);
-      throw StateError('No live session on the host');
+      throw StateError(
+        'No live session on the Mac — start one from the Mac first',
+      );
     }
     final prevRoom = _conn.activeRoomId;
     final switched = room != prevRoom;
@@ -1171,7 +1173,13 @@ class SyncService extends Service {
       return;
     }
     if (_sawRemoteWorking && _working) {
-      _discardStreamingState();
+      // The relay's turn_end (`working=false`) can beat the `agent_done`
+      // envelope to the app. Persist whatever streamed instead of discarding
+      // it — a discard lost the whole last reply until a re-entering
+      // session_sync restored it from history. `_finalizeSegment` is a no-op
+      // when nothing streamed, and a later `agent_done` then finds an empty
+      // buffer, so no duplicate row is written.
+      _finalizeSegment();
       _setWorking(false);
     }
     _sawRemoteWorking = false;

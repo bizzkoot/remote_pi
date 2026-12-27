@@ -857,6 +857,60 @@ void main() {
     },
   );
 
+  test(
+    'relay working=false before agent_done persists the streamed reply '
+    '(no lost last message)',
+    () async {
+      final s = await setup();
+      s.ch.pushControl(
+        RoomAnnounced(peer: s.epk, roomId: 'main', startedAt: 1),
+      );
+      s.ch.pushControl(
+        RoomMetaUpdated(
+          peer: s.epk,
+          roomId: 'main',
+          working: true,
+          hasModel: false,
+          hasThinking: false,
+        ),
+      );
+      s.ch.push(AgentChunk(inReplyTo: 'u1', delta: 'see [file](file:///x/y.apk)'));
+      await _settle();
+      expect(s.sync.streaming?.buffer, contains('file:///x/y.apk'));
+
+      // turn_end broadcast arrives BEFORE the agent_done envelope.
+      s.ch.pushControl(
+        RoomMetaUpdated(
+          peer: s.epk,
+          roomId: 'main',
+          working: false,
+          hasModel: false,
+          hasThinking: false,
+        ),
+      );
+      await _settle();
+
+      var assistants = messages(
+        s.epk,
+      ).where((m) => m.role == MsgRole.assistant).toList();
+      expect(assistants, hasLength(1));
+      expect(assistants.first.text, contains('file:///x/y.apk'));
+      expect(s.sync.streaming, isNull);
+      expect(s.sync.isWorking, isFalse);
+
+      // The late agent_done must not write a duplicate.
+      s.ch.push(AgentDone(inReplyTo: 'u1'));
+      await _settle();
+      assistants = messages(
+        s.epk,
+      ).where((m) => m.role == MsgRole.assistant).toList();
+      expect(assistants, hasLength(1));
+
+      s.conn.dispose();
+      s.sync.dispose();
+    },
+  );
+
   // Plan/32 safety net — a sent message whose echo never comes back must not
   // spin forever; the optimistic bubble is removed SILENTLY after the timeout.
   group('no-echo send timeout', () {
