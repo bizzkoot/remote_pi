@@ -24,6 +24,33 @@ export const ASCRIPT_PROBE =
 /** Give the action_ok frame time to hit the socket before abort + exec. */
 export const SHUTDOWN_DELAY_MS = 150;
 export const PROBE_TIMEOUT_MS = 3_000;
+/**
+ * macOS reopens every app that was running at shutdown from loginwindow's
+ * ByHost plist (`TALAppsToRelaunchAtLogin`) — the `TALLogoutSavesState` pref
+ * alone is NOT honored when the power-off comes from `shutdown -h now`:
+ * loginwindow rewrites the ByHost list anyway. So we empty it and lock the
+ * file (`uchg`) so loginwindow can't rewrite it. macOS 27+ moved the list to a
+ * Group Containers file — cleared + locked the same way. Same recipe as
+ * jnoxon/app-amnesia (proven against recent macOS).
+ */
+export const SESSION_RESTORE_PREP_SH =
+  'B="$HOME/Library/Preferences/ByHost"; ' +
+  'for f in "$B"/com.apple.loginwindow.*.plist; do [ -e "$f" ] && chflags nouchg "$f"; done; ' +
+  'defaults -currentHost write com.apple.loginwindow TALAppsToRelaunchAtLogin -array; ' +
+  'for f in "$B"/com.apple.loginwindow.*.plist; do [ -e "$f" ] && chflags uchg "$f"; done; ' +
+  'G="$HOME/Library/Group Containers/group.com.apple.loginwindow.persistent-apps/persistantApps"; ' +
+  '[ -e "$G" ] && chflags nouchg "$G" && : > "$G" && chflags uchg "$G"; true';
+/**
+ * macOS replays the session (all open apps/windows) at next login unless
+ * "reopen windows" is off. Our power-off bypasses the logout dialog, so the
+ * user never gets to uncheck it — clear the relaunch list (locked), then set
+ * the two documented prefs too.
+ */
+export const CLEAN_SHUTDOWN_PREP: ReadonlyArray<readonly [string, string[]]> = [
+  ["defaults", ["write", "-g", "NSQuitAlwaysKeepsWindows", "-bool", "false"]],
+  ["defaults", ["write", "com.apple.loginwindow", "TALLogoutSavesState", "-bool", "false"]],
+  ["sh", ["-c", SESSION_RESTORE_PREP_SH]],
+];
 export const SHUTDOWN_PERMISSION_HINT =
   'Cannot power off this Mac. Run once on the Mac: ' +
   'echo "$USER ALL=(root) NOPASSWD: /sbin/shutdown" | sudo tee /etc/sudoers.d/remote-pi ' +
@@ -113,12 +140,16 @@ export function handleHostShutdown(
       } catch {
         // No active turn ctx — nothing to abort; keep going.
       }
-      const [file, args] = runCommand(method);
-      void exec(file, args).then((r) => {
-        if (!r.ok) {
+      void (async () => {
+        for (const [file, args] of CLEAN_SHUTDOWN_PREP) {
+          // Best-effort: a failed pref write must not block the power-off.
+          await exec(file, args, PROBE_TIMEOUT_MS);
+        }
+        const [file, args] = runCommand(method);
+        if (!(await exec(file, args)).ok) {
           console.error(`[remote-pi] host_shutdown (${method}) failed`);
         }
-      });
+      })();
     }, delayMs);
   })();
 }
