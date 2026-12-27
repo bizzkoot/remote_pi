@@ -29,7 +29,7 @@ export interface SlashBuiltin {
   /** True when the bare command cannot run without arguments. */
   requiresArgs?: boolean;
   /** App-side surface for `route: "app"` (drives which picker opens). */
-  picker?: "model" | "thinking" | "name" | "fork" | "resume" | "copy" | "settings";
+  picker?: "model" | "thinking" | "name" | "fork" | "resume" | "copy" | "settings" | "quit";
   /** Overrides the "terminal only" notice (e.g. when the app has an equivalent
    *  under a different name, like Close session for `/quit`). */
   hint?: string;
@@ -90,7 +90,7 @@ export const SLASH_BUILTINS: readonly SlashBuiltin[] = [
   { name: "logout", description: "Remove provider authentication", route: "terminal" },
   { name: "hotkeys", description: "Show keyboard shortcuts", route: "terminal" },
   { name: "changelog", description: "Show changelog entries", route: "terminal" },
-  { name: "quit", description: "Close this session", route: "terminal", hint: "Use Close session (long-press the session on Home)." },
+  { name: "quit", description: "Close this session", route: "app", picker: "quit" },
 ];
 
 export function findBuiltin(name: string): SlashBuiltin | undefined {

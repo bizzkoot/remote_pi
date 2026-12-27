@@ -210,11 +210,15 @@ function routeBuiltin(
     }
     case "copy":
     case "settings":
+    case "quit":
       return {
         kind: "app",
         commandName,
         picker: builtin.picker ?? "settings",
-        message: builtin.description,
+        message:
+          builtin.name === "quit"
+            ? "Close this session from the Home screen (long-press the session)."
+            : builtin.description,
       };
     default:
       return terminalNotice();

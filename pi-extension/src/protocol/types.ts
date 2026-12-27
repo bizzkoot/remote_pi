@@ -391,7 +391,7 @@ export interface WireCommand {
   /** True when the command only runs in the Pi terminal on the host. */
   terminal_only?: boolean;
   /** App-side surface for commands the phone renders natively. */
-  picker?: "model" | "thinking" | "name" | "fork" | "resume" | "copy" | "settings";
+  picker?: "model" | "thinking" | "name" | "fork" | "resume" | "copy" | "settings" | "quit";
 }
 
 /** Plan/73 — why a `file_request` failed. Closed union: both sides switch on it. */
