@@ -83,5 +83,41 @@ void main() {
       );
       expect(cwdRoom.displayName, 'app');
     });
+
+    test('same-cwd duplicates collapse into one tile (latest session)', () {
+      final list = HomeList(
+        peers: [_peer('A')],
+        roomsByPeer: {
+          'A': [
+            const RoomInfo(roomId: 'old', startedAt: 1, cwd: '/x/kommuai'),
+            const RoomInfo(roomId: 'dup2', startedAt: 2, cwd: '/x/kommuai'),
+            const RoomInfo(roomId: 'dup4', startedAt: 4, cwd: '/x/kommuai'),
+            const RoomInfo(roomId: 'other', startedAt: 1, cwd: '/x/other'),
+          ],
+        },
+      );
+      final items = list.items();
+      expect(items, hasLength(2));
+      expect(
+        items.map((i) => i.room.roomId).toSet(),
+        {'dup4', 'other'},
+      );
+    });
+
+    test('duplicate collision prefers the room that is live now', () {
+      final list = HomeList(
+        peers: [_peer('A')],
+        roomsByPeer: {
+          'A': [
+            const RoomInfo(roomId: 'newer', startedAt: 9, cwd: '/x/p'),
+            const RoomInfo(roomId: 'live_old', startedAt: 1, cwd: '/x/p'),
+          ],
+        },
+      );
+      final items = list.items(
+        isLive: (_, roomId) => roomId == 'live_old',
+      );
+      expect(items.single.room.roomId, 'live_old');
+    });
   });
 }

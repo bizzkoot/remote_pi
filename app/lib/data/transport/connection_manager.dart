@@ -743,15 +743,6 @@ class ConnectionManager extends Service {
           );
         }
         final newLive = rooms.map((r) => r.roomId).toSet();
-        // Prune stale cached rooms: a non-empty snapshot is the relay's
-        // complete live room list for this peer, so cached rooms missing
-        // from it are leftovers from dead sessions (e.g. `folder#2` from an
-        // old Pi run). Skip on an empty snapshot — that usually means the
-        // Mac's Pi hasn't reconnected yet, and wiping the cache there would
-        // lose every offline tile.
-        if (rooms.isNotEmpty) {
-          byId.removeWhere((id, _) => !newLive.contains(id));
-        }
         final newList = byId.values.toList();
         final liveChanged = !_setEquals(
           newLive,

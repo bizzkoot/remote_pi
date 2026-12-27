@@ -104,7 +104,10 @@ class HomeList extends HomeState {
   /// sorted by their display name (room.name → cwd basename → roomId),
   /// also case-insensitive. Keeps the list stable and predictable as
   /// the relay reorders its push payloads.
-  List<HomeItem> items({String Function(String)? normalizeEpk}) {
+  List<HomeItem> items({
+    String Function(String)? normalizeEpk,
+    bool Function(String epk, String roomId)? isLive,
+  }) {
     final sortedPeers = [...peers]
       ..sort(
         (a, b) =>
@@ -117,7 +120,7 @@ class HomeList extends HomeState {
           : p.remoteEpk;
       final rooms = roomsByPeer[key];
       if (rooms == null || rooms.isEmpty) continue;
-      final sortedRooms = [...rooms]
+      final sortedRooms = [..._dedupeByCwd(rooms, p.remoteEpk, isLive)]
         ..sort(
           (a, b) => _roomLabel(
             a,
@@ -127,6 +130,41 @@ class HomeList extends HomeState {
         out.add(HomeItem(peer: p, room: r));
       }
     }
+    return out;
+  }
+
+  /// Collapse duplicate rooms of the same folder (`folder`, `folder#2`, …)
+  /// into a single tile. Prefers the room that is live right now, else the
+  /// most recent session. Rooms without a cwd can't be grouped, so each
+  /// stays its own tile.
+  static List<RoomInfo> _dedupeByCwd(
+    List<RoomInfo> rooms,
+    String epk,
+    bool Function(String epk, String roomId)? isLive,
+  ) {
+    final byCwd = <String, RoomInfo>{};
+    final out = <RoomInfo>[];
+    for (final r in rooms) {
+      final cwd = r.cwd;
+      if (cwd == null || cwd.isEmpty) {
+        out.add(r);
+        continue;
+      }
+      final prev = byCwd[cwd];
+      if (prev == null) {
+        byCwd[cwd] = r;
+        continue;
+      }
+      final prevLive = isLive?.call(epk, prev.roomId) ?? false;
+      final curLive = isLive?.call(epk, r.roomId) ?? false;
+      final keepCur = curLive != prevLive
+          ? curLive
+          : r.startedAt != prev.startedAt
+              ? r.startedAt > prev.startedAt
+              : r.roomId.compareTo(prev.roomId) < 0;
+      if (keepCur) byCwd[cwd] = r;
+    }
+    out.addAll(byCwd.values);
     return out;
   }
 

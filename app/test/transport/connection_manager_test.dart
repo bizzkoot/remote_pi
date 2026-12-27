@@ -1163,22 +1163,15 @@ void _registerRoomsTests() {
           RoomInfo(roomId: 'rB', startedAt: 4000, cwd: '/b'),
         ]));
         await Future<void>.delayed(const Duration(milliseconds: 5));
-        // A non-empty snapshot is the relay's complete live list: cached
-        // rooms missing from it (r1, dead session) are pruned. rA and rB
-        // are live → total 2.
-        expect(cm.roomsFor('epkA'), hasLength(2));
-        expect(cm.roomsFor('epkA').any((r) => r.roomId == 'r1'), isFalse);
+        // Snapshots MERGE with cached rooms — offline tiles stay cached so
+        // the user can still reach them from Home. r1 stays (offline), rA
+        // and rB are live → total 3. (Home collapses same-cwd duplicates.)
+        expect(cm.roomsFor('epkA'), hasLength(3));
+        expect(cm.isRoomLive('epkA', 'r1'), isFalse);
         expect(cm.isRoomLive('epkA', 'rA'), isTrue);
         expect(cm.isRoomLive('epkA', 'rB'), isTrue);
 
-        // An EMPTY snapshot must not wipe the cache (the Mac's Pi may not
-        // have reconnected yet): both live rooms stay cached, marked offline.
-        ch.pushControl(const RoomsSnapshot(peer: 'epkA', rooms: []));
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        expect(cm.roomsFor('epkA'), hasLength(2));
-        expect(cm.isRoomLive('epkA', 'rA'), isFalse);
-
-        sub.cancel();
+        await sub.cancel();
         cm.dispose();
       },
     );

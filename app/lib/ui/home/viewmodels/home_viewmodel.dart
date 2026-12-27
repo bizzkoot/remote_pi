@@ -154,12 +154,17 @@ class HomeViewModel extends ViewModel<HomeState> {
   bool _online(HomeItem it) =>
       _relayConnected && _conn.isRoomLive(it.peer.remoteEpk, it.room.roomId);
 
+  List<HomeItem> _allItems(HomeList s) => s.items(
+    normalizeEpk: normalizeEpkForLookup,
+    isLive: _conn.isRoomLive,
+  );
+
   /// Plan-38 Fase 3 — the items the current [HomeList.filter] keeps. A pure
   /// view over `state.items()`; returns `const []` outside a list state.
   List<HomeItem> get visibleItems {
     final s = state;
     if (s is! HomeList) return const [];
-    final all = s.items(normalizeEpk: normalizeEpkForLookup);
+    final all = _allItems(s);
     return switch (s.filter) {
       HomeFilter.all => all,
       HomeFilter.online => all.where(_online).toList(),
@@ -172,7 +177,7 @@ class HomeViewModel extends ViewModel<HomeState> {
   ({int all, int online, int offline}) get counts {
     final s = state;
     if (s is! HomeList) return (all: 0, online: 0, offline: 0);
-    final all = s.items(normalizeEpk: normalizeEpkForLookup);
+    final all = _allItems(s);
     final online = all.where(_online).length;
     return (all: all.length, online: online, offline: all.length - online);
   }
