@@ -161,6 +161,9 @@ class _InputBarState extends State<InputBar> {
     if (text.isEmpty && !hasImage) return;
     _controller.clear();
     widget.onSend(text);
+    // Dismiss the soft keyboard after sending so the chat is immediately
+    // readable instead of staying covered until the user taps back.
+    _focusNode.unfocus();
   }
 
   void _editQueued(QueuedMsg item) {

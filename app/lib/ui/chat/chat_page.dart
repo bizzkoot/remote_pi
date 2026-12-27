@@ -1,5 +1,7 @@
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/domain/session_state.dart';
+import 'package:app/config/dependencies.dart';
+import 'package:app/data/actions/actions_repository.dart';
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:app/ui/core/themes/themes.dart';
@@ -311,7 +313,9 @@ class ChatPage extends StatelessWidget {
         : peer.sessionName.isNotEmpty
         ? peer.sessionName
         : peer.remoteEpk.substring(0, 8);
-    final model = room?.model;
+    final meta = injector.get<IActionsRepository>().activeRoomMeta;
+    final model = (meta.model?.isNotEmpty ?? false) ? meta.model : room?.model;
+    final thinking = meta.thinking?.name;
     final paired = peer.pairedAt.contains('T')
         ? peer.pairedAt.split('T').first
         : peer.pairedAt;
@@ -340,8 +344,9 @@ class ChatPage extends StatelessWidget {
               _InfoRow(label: 'Name', value: name),
               _InfoRow(label: 'Path', value: room?.cwd ?? '—'),
               _InfoRow(label: 'Owner', value: owner),
-              if (model != null && model.isNotEmpty)
-                _InfoRow(label: 'Model', value: model),
+              _InfoRow(label: 'Model', value: (model != null && model.isNotEmpty) ? model : '—'),
+              _InfoRow(label: 'Thinking', value: (thinking != null && thinking.isNotEmpty) ? thinking : '—'),
+              const _InfoRow(label: 'Context', value: '—'),
               _InfoRow(label: 'Room', value: room?.roomId ?? '—'),
               _InfoRow(label: 'Paired', value: paired),
             ],
