@@ -144,6 +144,11 @@ class ConnectionManager extends Service {
   // Tracks the last-running connect token so the watchdog can tell
   // whether a connect is in flight (without poking at the live token).
   bool _connectInFlight = false;
+  DateTime? _connectStartedAt;
+  /// Upper bound for one connect attempt. Bounds a wedged factory so
+  /// `_connectInFlight` can never stay true forever (which used to disable
+  /// the watchdog and leave the app stuck until a process restart).
+  final Duration connectTimeout;
 
   // Debounce timers — relay's control-frame firehose (peer_online +
   // presence + rooms snapshots, often dozens per second when multiple
@@ -161,22 +166,39 @@ class ConnectionManager extends Service {
     required ConnectionFactory factory,
     required PairingStorage storage,
     Duration emitDebounce = const Duration(milliseconds: 50),
+    this.connectTimeout = const Duration(seconds: 15),
+    Duration watchdogInterval = const Duration(seconds: 15),
   }) : _factory = factory,
        _storage = storage,
        _emitDebounce = emitDebounce {
-    _startWatchdog();
+    _startWatchdog(watchdogInterval);
   }
 
   /// Plan-18 follow-up — periodically checks for stuck offline state
   /// and forces a reconnect attempt. Runs every 15s. Cheap; only
   /// fires the actual `_scheduleRetry` when the conditions match.
-  void _startWatchdog() {
+  void _startWatchdog(Duration interval) {
     _watchdogTimer?.cancel();
-    _watchdogTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _watchdogTimer = Timer.periodic(interval, (_) {
       final peer = _activePeer;
       if (peer == null) return;
       if (_status is StatusOnline) return;
-      if (_connectInFlight) return;
+      if (_connectInFlight) {
+        // An attempt that outlived its own bound is wedged (e.g. a factory
+        // that never settles). Abandon it and restart the retry chain —
+        // otherwise the watchdog would skip forever and only a restart
+        // would revive the connection.
+        final started = _connectStartedAt;
+        if (started != null &&
+            DateTime.now().difference(started) >
+                connectTimeout + const Duration(seconds: 5)) {
+          _connectCancel?.cancel();
+          _connectInFlight = false;
+          _connectStartedAt = null;
+          _scheduleRetry(peer);
+        }
+        return;
+      }
       if (_retryTimer != null) return;
       // We SHOULD be reconnecting but nothing's scheduled and no
       // attempt is in flight. Kick the retry chain.
@@ -391,6 +413,51 @@ class ConnectionManager extends Service {
   // Connect to a specific peer (used after fresh pairing).
   Future<void> connectTo(PeerRecord peer) => _connect(peer);
 
+  /// Manual hard reconnect (pull-to-refresh): resets backoff, closes the current
+  /// channel so a half-dead socket can't linger, and connects fresh. Falls back
+  /// to the stored peer list when nothing is active yet.
+  Future<void> forceReconnect({String? preferredEpk}) async {
+    _retryAttempt = 0;
+    _missedPings = 0;
+    var peer = _activePeer;
+    if (peer == null) {
+      final peers = await _storage.listPeers();
+      if (peers.isEmpty) {
+        _emit(const StatusNoPeer());
+        return;
+      }
+      peer = preferredEpk != null
+          ? peers.firstWhere(
+              (p) => p.remoteEpk == preferredEpk,
+              orElse: () => peers.first,
+            )
+          : peers.first;
+    }
+    await _teardownActive(emitNoPeer: false);
+    await _connect(peer);
+  }
+
+  /// Kick the link when the app returns to the foreground. Mobile OSes freeze
+  /// timers/sockets in background, so the WS may be half-dead while we still
+  /// report StatusOnline; reconnect eagerly instead of waiting for ping/pong
+  /// detection (20s × 2) plus up to 30s retry backoff.
+  Future<void> onAppResumed() async {
+    if (_activePeer == null || _connectInFlight) return;
+    await forceReconnect();
+  }
+
+  /// Start an immediate attempt when the manager is idle-but-offline (no retry
+  /// timer, no attempt in flight). Safe to call often — e.g. on Home mount.
+  void ensureConnected() {
+    final peer = _activePeer;
+    if (peer == null) return;
+    if (_status is StatusOnline) return;
+    if (_connectInFlight || _retryTimer != null) return;
+    _retryAttempt = 0;
+    // ignore: discarded_futures
+    _connect(peer);
+  }
+
   /// Idempotent switch to another paired peer. If `peer` already matches
   /// [activePeer] AND we are Online, no-op. Otherwise tears down the
   /// current channel WITHOUT emitting a transient `StatusNoPeer` (plano
@@ -495,6 +562,7 @@ class ConnectionManager extends Service {
     final token = CancelToken();
     _connectCancel = token;
     _connectInFlight = true;
+    _connectStartedAt = DateTime.now();
     // Plan 17 fix — set the destination room from the persisted
     // PeerRecord BEFORE emitting StatusOnline so the very first send
     // after connect goes to the right (peer, room) on the relay. If
@@ -524,7 +592,27 @@ class ConnectionManager extends Service {
     _emit(const StatusConnecting());
 
     try {
-      final ch = await _factory(peer, token);
+      final future = _factory(peer, token);
+      final IChannel ch;
+      try {
+        ch = await future.timeout(connectTimeout);
+      } on TimeoutException {
+        // Abandon the attempt but make sure a late-resolving channel is
+        // closed — otherwise it becomes a zombie WS still authenticated on
+        // the relay.
+        token.cancel();
+        // ignore: unawaited_futures
+        future.then<void>(
+          (c) async {
+            try {
+              await c.close();
+            } catch (_) {}
+          },
+          onError: (_) {},
+        );
+        _scheduleRetry(peer);
+        return;
+      }
       if (token.isCancelled) {
         await ch.close();
         return;
@@ -544,7 +632,10 @@ class ConnectionManager extends Service {
     } finally {
       // Only clear the flight flag if THIS call is still the active
       // attempt — a newer _connect may have superseded us.
-      if (identical(_connectCancel, token)) _connectInFlight = false;
+      if (identical(_connectCancel, token)) {
+        _connectInFlight = false;
+        _connectStartedAt = null;
+      }
     }
   }
 
@@ -1078,6 +1169,14 @@ class ConnectionManager extends Service {
       return;
     }
     _cancelPing();
+    _channelSub?.cancel();
+    _channelSub = null;
+    _controlSub?.cancel();
+    _controlSub = null;
+    // Close the dead channel so it isn't left hanging (and the relay can
+    // drop its slot) while the retry chain opens a fresh one.
+    // ignore: unawaited_futures
+    ch.close().catchError((_) {});
     _scheduleRetry(peer);
   }
 

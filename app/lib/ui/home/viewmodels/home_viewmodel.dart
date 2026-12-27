@@ -91,6 +91,9 @@ class HomeViewModel extends ViewModel<HomeState> {
     // subscribe also covers rooms (plan 17 — replay block in
     // ConnectionManager sends both presence and rooms subscribes).
     _conn.subscribeToPeers(peers.map((p) => p.remoteEpk).toList());
+    // Idle-but-offline (no retry scheduled / nothing in flight) → kick now
+    // instead of waiting on the watchdog.
+    _conn.ensureConnected();
     emit(
       HomeList(
         peers: peers,
@@ -251,6 +254,19 @@ class HomeViewModel extends ViewModel<HomeState> {
     } on TimeoutException {
       throw const ActionFailure('Host did not answer');
     }
+  }
+
+  /// Pull-to-refresh — hard reconnect (drops a half-dead WS and frees the
+  /// relay slot), then re-subscribes presence/rooms and reloads the tiles.
+  Future<void> refresh() async {
+    final peers = await _storage.listPeers();
+    if (_disposed) return;
+    if (peers.isNotEmpty) {
+      _conn.subscribeToPeers(peers.map((p) => p.remoteEpk).toList());
+    }
+    await _conn.forceReconnect(preferredEpk: _prefs.selectedPeerEpk);
+    if (_disposed) return;
+    await _load();
   }
 
   /// Long-press menu — delete a cached room locally. Caller should

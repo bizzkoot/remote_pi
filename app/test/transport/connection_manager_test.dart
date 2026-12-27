@@ -1527,6 +1527,117 @@ void _registerRoomsTests() {
         cm.dispose();
       },
     );
+
+    test(
+      'forceReconnect drops the current channel and connects fresh at once',
+      () async {
+        var idx = 0;
+        final ch1 = _ControllableChannel();
+        final ch2 = _ControllableChannel();
+        final cm = ConnectionManager(
+          factory: (_, _) async => idx++ == 0 ? ch1 : ch2,
+          storage: _FakeStorage([_fakePeer()]),
+          emitDebounce: Duration.zero,
+        );
+        await cm.connectTo(_fakePeer());
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(cm.status, isA<StatusOnline>());
+
+        await cm.forceReconnect();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        expect(idx, 2, reason: 'a fresh attempt ran immediately');
+        expect(cm.status, isA<StatusOnline>());
+        expect((cm.status as StatusOnline).channel, same(ch2));
+        expect(ch1._ctrl.isClosed, isTrue,
+            reason: 'old channel closed so it cannot linger half-dead');
+
+        cm.dispose();
+      },
+    );
+
+    test('onAppResumed reconnects an online link (kills half-dead WS)',
+        () async {
+      var idx = 0;
+      final ch1 = _ControllableChannel();
+      final ch2 = _ControllableChannel();
+      final cm = ConnectionManager(
+        factory: (_, _) async => idx++ == 0 ? ch1 : ch2,
+        storage: _FakeStorage([_fakePeer()]),
+        emitDebounce: Duration.zero,
+      );
+      await cm.connectTo(_fakePeer());
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(cm.status, isA<StatusOnline>());
+
+      await cm.onAppResumed();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(idx, 2);
+      expect((cm.status as StatusOnline).channel, same(ch2));
+
+      cm.dispose();
+    });
+
+    test('onAppResumed skips when a connect is already in flight', () async {
+      final gate = Completer<IChannel>();
+      var calls = 0;
+      final cm = ConnectionManager(
+        factory: (_, _) {
+          calls++;
+          return gate.future;
+        },
+        storage: _FakeStorage([_fakePeer()]),
+        emitDebounce: Duration.zero,
+      );
+      // ignore: unawaited_futures
+      cm.connectTo(_fakePeer());
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      expect(calls, 1);
+
+      await cm.onAppResumed();
+      expect(calls, 1, reason: 'in-flight attempt is not duplicated');
+
+      gate.complete(_ControllableChannel());
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      cm.dispose();
+    });
+
+    test(
+      'a wedged connect attempt times out, retries, and closes a late channel',
+      () async {
+        final hang = Completer<IChannel>();
+        var calls = 0;
+        final cm = ConnectionManager(
+          factory: (_, _) {
+            calls++;
+            return calls == 1 ? hang.future : Future.value(_ControllableChannel());
+          },
+          storage: _FakeStorage([_fakePeer()]),
+          emitDebounce: Duration.zero,
+          connectTimeout: const Duration(milliseconds: 50),
+        );
+
+        // ignore: unawaited_futures
+        cm.connectTo(_fakePeer());
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(cm.status, isA<StatusRetrying>(),
+            reason: 'timeout schedules the retry instead of hanging forever');
+
+        // Late resolution of the abandoned attempt must be closed, not leaked.
+        final late = _ControllableChannel();
+        hang.complete(late);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(late._ctrl.isClosed, isTrue);
+
+        // The retry chain reconnects (first backoff is 1s in prod backoff).
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        expect(calls, 2);
+        expect(cm.status, isA<StatusOnline>());
+
+        cm.dispose();
+      },
+    );
   });
 }
 

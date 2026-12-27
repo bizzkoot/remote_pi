@@ -66,6 +66,10 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
         meshSync.startPolling();
         // ignore: unawaited_futures
         meshSync.pullOnDemand();
+        // Background freezes timers/sockets on mobile — the relay WS can be
+        // half-dead on return. Reconnect eagerly instead of waiting for the
+        // ping/pong timeout + retry backoff to notice.
+        injector.get<ConnectionManager>().onAppResumed();
       case AppLifecycleState.inactive:
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:

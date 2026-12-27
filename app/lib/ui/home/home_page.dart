@@ -46,28 +46,36 @@ class HomePage extends StatelessWidget {
     return Scaffold(
       backgroundColor: colors.bg,
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            _buildLargeTitleBar(context, vm, state),
-            // Plan 44 — Android-only update notice. Sits at the top of the
-            // scroll content (below the title, above the list); shrinks to
-            // zero height when there's nothing to announce, so it's invisible
-            // on iOS and when no newer version exists.
-            const SliverToBoxAdapter(child: UpdateBanner()),
-            switch (state) {
-              HomeLoading() => SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: CircularProgressIndicator(color: colors.accent),
+        // Pull-to-refresh — hard reconnect to the relay (drops a half-dead
+        // WS), re-subscribes presence/rooms and reloads the tiles.
+        child: RefreshIndicator.adaptive(
+          onRefresh: vm.refresh,
+          backgroundColor: colors.surface,
+          color: colors.accent,
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              _buildLargeTitleBar(context, vm, state),
+              // Plan 44 — Android-only update notice. Sits at the top of the
+              // scroll content (below the title, above the list); shrinks to
+              // zero height when there's nothing to announce, so it's invisible
+              // on iOS and when no newer version exists.
+              const SliverToBoxAdapter(child: UpdateBanner()),
+              switch (state) {
+                HomeLoading() => SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(
+                    child: CircularProgressIndicator(color: colors.accent),
+                  ),
                 ),
-              ),
-              HomeNoPeer() => const SliverFillRemaining(
-                hasScrollBody: false,
-                child: _EmptyState(),
-              ),
-              HomeList() => _buildListSlivers(context, vm, state),
-            },
-          ],
+                HomeNoPeer() => const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _EmptyState(),
+                ),
+                HomeList() => _buildListSlivers(context, vm, state),
+              },
+            ],
+          ),
         ),
       ),
     );

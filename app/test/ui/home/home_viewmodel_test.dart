@@ -418,5 +418,34 @@ void main() {
 
       vm.dispose();
     });
+
+    test('refresh() hard-reconnects and keeps the list rendered', () async {
+      final ch1 = _ControllableChannel();
+      final ch2 = _ControllableChannel();
+      var idx = 0;
+      final storage = _FakeStorage([_peerA]);
+      final conn = ConnectionManager(
+        factory: (_, _) async => idx++ == 0 ? ch1 : ch2,
+        storage: storage,
+        emitDebounce: Duration.zero,
+      );
+      final prefs = Preferences(_FakeSecureStorage());
+      final vm = HomeViewModel(storage, prefs, conn);
+      await conn.connectTo(_peerA);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(vm.state, isA<HomeList>());
+
+      await vm.refresh();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+
+      expect(idx, 2, reason: 'refresh forces a fresh WS connection');
+      expect(conn.status, isA<StatusOnline>());
+      expect(vm.state, isA<HomeList>());
+      expect(vm.isRelayConnected, isTrue);
+
+      vm.dispose();
+      await conn.disconnect();
+      conn.dispose();
+    });
   });
 }
