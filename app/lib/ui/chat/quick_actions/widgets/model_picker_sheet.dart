@@ -358,11 +358,22 @@ class _ModelTile extends StatelessWidget {
   }
 
   static String _subtitle(WireModel m) {
+    final parts = <String>[m.provider];
     final ctx = m.contextWindow;
-    if (ctx <= 0) return m.provider;
-    final humanized = ctx >= 1000 ? '${(ctx / 1000).round()}k' : '$ctx';
-    return '${m.provider} · ctx $humanized';
+    if (ctx > 0) {
+      final humanized = ctx >= 1000 ? '${(ctx / 1000).round()}k' : '$ctx';
+      parts.add('ctx $humanized');
+    }
+    if (m.costInput != null || m.costOutput != null) {
+      final inCost = m.costInput != null ? _fmtCost(m.costInput!) : '—';
+      final outCost = m.costOutput != null ? _fmtCost(m.costOutput!) : '—';
+      parts.add('\$$inCost/\$$outCost');
+    }
+    return parts.join(' · ');
   }
+
+  static String _fmtCost(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 }
 
 class _Badge extends StatelessWidget {

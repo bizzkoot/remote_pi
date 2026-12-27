@@ -10,6 +10,7 @@ import 'package:app/ui/chat/quick_actions/widgets/dismiss_on_session_change.dart
 import 'package:app/ui/chat/quick_actions/widgets/model_picker_sheet.dart';
 import 'package:app/ui/chat/states/chat_state.dart';
 import 'package:app/ui/chat/viewmodels/chat_viewmodel.dart';
+import 'package:app/ui/settings/settings_sheet.dart';
 import 'package:app/ui/core/themes/themes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -123,10 +124,197 @@ class _SlashCommandsSheetBodyState extends State<SlashCommandsSheetBody> {
   Future<void> _pick(CommandInfo command) async {
     // A command the host advertises as having a native app surface: use the
     // app's own picker instead of sending text the host cannot answer.
-    if (command.picker == 'model' && command.source == 'builtin') {
+    if ((command.picker == 'model' && command.source == 'builtin') ||
+        command.name == 'model-cost') {
       final vm = context.read<QuickActionsViewModel>();
       Navigator.of(context).pop();
       await showModelPickerSheet(context, vm: vm);
+      return;
+    }
+    if (command.picker == 'thinking' && command.source == 'builtin') {
+      final vm = context.read<QuickActionsViewModel>();
+      final colors = context.colors;
+      final current = vm.currentThinking;
+      Navigator.of(context).pop();
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: colors.bg,
+        barrierColor: Colors.black.withValues(alpha: 0.6),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (sheetCtx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                child: Row(
+                  children: [
+                    Icon(LucideIcons.brain, color: colors.accent, size: 18),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Thinking level',
+                      style: TextStyle(
+                        fontFamily: kMonoFamily,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: colors.text,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(color: colors.border, height: 1),
+              for (final level in ThinkingLevel.values)
+                ListTile(
+                  key: Key('thinking-level-${level.wire}'),
+                  dense: true,
+                  title: Text(
+                    level.wire,
+                    style: TextStyle(
+                      fontFamily: kMonoFamily,
+                      fontSize: 13,
+                      color: level == current ? colors.accent : colors.text,
+                      fontWeight: level == current
+                          ? FontWeight.w600
+                          : FontWeight.w400,
+                    ),
+                  ),
+                  trailing: level == current
+                      ? Icon(LucideIcons.check, size: 16, color: colors.accent)
+                      : null,
+                  onTap: () {
+                    Navigator.of(sheetCtx).pop();
+                    unawaited(vm.setThinking(level));
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
+    if (command.name == 'fork' && command.source == 'builtin') {
+      final colors = context.colors;
+      final state = widget.chat.state;
+      final entries = state is ChatReady
+          ? state.messages
+              .where((m) => m.id.isNotEmpty)
+              .toList()
+              .reversed
+              .take(30)
+              .toList()
+          : const [];
+      Navigator.of(context).pop();
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: colors.bg,
+        barrierColor: Colors.black.withValues(alpha: 0.6),
+        isScrollControlled: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (sheetCtx) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetCtx).size.height * 0.6,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                  child: Row(
+                    children: [
+                      Icon(LucideIcons.gitBranch, color: colors.accent, size: 18),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Fork from message',
+                        style: TextStyle(
+                          fontFamily: kMonoFamily,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colors.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(color: colors.border, height: 1),
+                if (entries.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'No messages to fork from yet.',
+                      style: TextStyle(
+                        fontFamily: kMonoFamily,
+                        fontSize: 12,
+                        color: colors.muted2,
+                      ),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: entries.length,
+                      separatorBuilder: (_, _) =>
+                          Divider(color: colors.border, height: 1),
+                      itemBuilder: (_, i) {
+                        final msg = entries[i];
+                        final isAssistant = msg is AssistantMsg;
+                        final raw = isAssistant ? msg.text : msg.toString();
+                        final preview = raw.replaceAll('\n', ' ').trim();
+                        final label = preview.length > 80
+                            ? '${preview.substring(0, 80)}…'
+                            : preview;
+                        return ListTile(
+                          dense: true,
+                          title: Text(
+                            isAssistant ? 'Pi' : 'You',
+                            style: TextStyle(
+                              fontFamily: kMonoFamily,
+                              fontSize: 11,
+                              color: isAssistant ? colors.accent : colors.muted2,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: kMonoFamily,
+                              fontSize: 12,
+                              color: colors.text,
+                            ),
+                          ),
+                          onTap: () {
+                            Navigator.of(sheetCtx).pop();
+                            unawaited(widget.chat.sendSlashCommand('/fork ${msg.id}'));
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    if (command.picker == 'settings' && command.source == 'builtin') {
+      Navigator.of(context).pop();
+      openSettings(context);
+      return;
+    }
+    if (command.picker == 'quit' && command.source == 'builtin') {
+      Navigator.of(context).pop();
+      if (context.mounted) {
+        Navigator.of(context).maybePop();
+      }
       return;
     }
     if (command.picker == 'copy' && command.source == 'builtin') {
