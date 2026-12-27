@@ -679,6 +679,10 @@ class WireModel {
   /// button's enabled state (#9): a text-only model greys it out.
   final bool vision;
 
+  /// Optional input/output token cost per 1M tokens, published by the host.
+  final double? costInput;
+  final double? costOutput;
+
   const WireModel({
     required this.id,
     required this.name,
@@ -686,6 +690,8 @@ class WireModel {
     required this.reasoning,
     required this.contextWindow,
     this.vision = false,
+    this.costInput,
+    this.costOutput,
   });
 
   factory WireModel.fromJson(Map<String, dynamic> j) => WireModel(
@@ -695,6 +701,8 @@ class WireModel {
     reasoning: (j['reasoning'] as bool?) ?? false,
     contextWindow: (j['context_window'] as num?)?.toInt() ?? 0,
     vision: (j['vision'] as bool?) ?? false,
+    costInput: (j['cost_input'] as num?)?.toDouble(),
+    costOutput: (j['cost_output'] as num?)?.toDouble(),
   );
 
   Map<String, dynamic> toJson() => {
@@ -704,6 +712,8 @@ class WireModel {
     'reasoning': reasoning,
     'context_window': contextWindow,
     'vision': vision,
+    if (costInput != null) 'cost_input': costInput,
+    if (costOutput != null) 'cost_output': costOutput,
   };
 
   @override
@@ -804,13 +814,18 @@ class SessionOpenFolder extends ClientMessage {
 class SessionClose extends ClientMessage {
   final String id;
   final String cwd;
-  SessionClose({required this.id, required this.cwd});
+
+  /// When set, the host only unregisters the daemon when it actually owns
+  /// this room id (app "Delete session" flow). Non-daemon rooms are a no-op.
+  final String? roomId;
+  SessionClose({required this.id, required this.cwd, this.roomId});
 
   @override
   Map<String, dynamic> toJson() => {
     'type': 'session_close',
     'id': id,
     'cwd': cwd,
+    if (roomId != null) 'room_id': roomId,
   };
 }
 

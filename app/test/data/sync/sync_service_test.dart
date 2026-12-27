@@ -1117,6 +1117,72 @@ void main() {
   );
 
   test(
+    'deleteSessionOnHost routes via a live room and sends room_id',
+    () async {
+      final s = await setup();
+      s.ch.pushControl(
+        RoomAnnounced(peer: s.epk, roomId: 'live1', startedAt: 1),
+      );
+      await _settle();
+      s.conn.switchRoom('dead');
+
+      final fut = s.sync.deleteSessionOnHost(
+        cwd: '/tmp/proj',
+        roomId: 'dead',
+      );
+      await _settle();
+      final sent = s.ch.sent.whereType<SessionClose>().single;
+      expect(sent.cwd, '/tmp/proj');
+      expect(sent.roomId, 'dead');
+      expect(s.conn.activeRoomId, 'live1');
+      s.ch.push(ActionOk(
+        inReplyTo: sent.id,
+        action: ActionName.sessionClose,
+        rawAction: 'session_close',
+      ));
+      await fut;
+      await _settle();
+      expect(s.conn.activeRoomId, 'dead',
+          reason: 'selection restored after the host ack');
+      s.conn.dispose();
+      s.sync.dispose();
+    },
+  );
+
+  test(
+    'deleteSessionOnHost fails when the host has no live room',
+    () async {
+      final s = await setup();
+      await expectLater(
+        s.sync.deleteSessionOnHost(cwd: '/tmp/proj', roomId: 'dead'),
+        throwsA(isA<StateError>()),
+      );
+      expect(s.ch.sent.whereType<SessionClose>(), isEmpty);
+      s.conn.dispose();
+      s.sync.dispose();
+    },
+  );
+
+  test(
+    'purgeLocalSession wipes the chat history box + session index/runtime',
+    () async {
+      final s = await setup();
+      s.ch.push(UserInput(id: 'u1', text: 'old chat'));
+      await _settle();
+      expect(messages(s.epk), isNotEmpty);
+      expect(index(s.epk), isNotNull);
+
+      await s.sync.purgeLocalSession(s.epk, 'main');
+      await _settle();
+
+      expect(messages(s.epk), isEmpty);
+      expect(index(s.epk), isNull);
+      s.conn.dispose();
+      s.sync.dispose();
+    },
+  );
+
+  test(
     'openFolderSession routes via a live room when the active room is offline',
     () async {
       final s = await setup();

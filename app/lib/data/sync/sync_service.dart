@@ -467,6 +467,51 @@ class SyncService extends Service {
     );
   }
 
+  /// Permanent-delete host half: ask the Mac to stop + unregister the daemon
+  /// that owns [roomId] (a non-daemon room is a no-op ack). Routed via a live
+  /// room so it works while the deleted tile is offline in the app. Throws
+  /// StateError when the Mac can't be reached / no room is live.
+  Future<void> deleteSessionOnHost({
+    required String cwd,
+    required String roomId,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final ch = _conn.channel;
+    if (ch == null) {
+      throw StateError('Not connected to the relay');
+    }
+    final id = _newId();
+    final completer = Completer<dynamic>();
+    _pendingFolderActions[id] = completer;
+    try {
+      await _folderAction(
+        id,
+        completer,
+        () => ch.send(SessionClose(id: id, cwd: cwd, roomId: roomId)),
+        timeout,
+      );
+    } on StateError catch (e) {
+      throw StateError(e.message.toString());
+    }
+  }
+
+  /// Local half of delete: wipe this room's chat history box + session index
+  /// + runtime row so nothing stale comes back with the same deterministic
+  /// room id (`roomIdFor(cwd, name)`).
+  Future<void> purgeLocalSession(String epk, String roomId) async {
+    final room = roomId.isEmpty ? 'main' : roomId;
+    final box = await _boxes.msgsBox(epk, room);
+    await box.clear();
+    await _boxes.sessionsIndexBox().delete(LocalBoxes.sessionKey(epk, room));
+    await _boxes.runtimeBox().delete(LocalBoxes.sessionKey(epk, room));
+    if (_activeEpk == epk && _activeRoomId == room) {
+      _idToSeq.clear();
+      _nextSeq = 0;
+      _indexLoaded = false;
+      _resetTurnState();
+    }
+  }
+
   /// Send a folder action on a room that is actually live. When the selected
   /// room is offline (e.g. the terminal icon on a dead tile), the relay drops
   /// the frame and we'd sit on the timeout; temporarily point the transport at

@@ -283,10 +283,50 @@ class HomeViewModel extends ViewModel<HomeState> {
     await _load();
   }
 
-  /// Long-press menu — delete a cached room locally. Caller should
-  /// gate on `!isRoomLive` (only offline rooms can be removed).
-  Future<void> deleteRoom(String epk, String roomId) =>
-      _conn.deleteCachedRoom(epk, roomId);
+  /// Long-press menu — permanently delete a session (offline rooms only):
+  ///  1. host: unregister the daemon that owns this room (so reboot won't
+  ///     re-announce it) — a stale non-daemon room is a host no-op;
+  ///  2. local: wipe the chat history box + session index/runtime, drop the
+  ///     cached room, and clear any selection pointing at it.
+  /// Throws [ActionFailure] when the Mac can't be reached to confirm the
+  /// host half (otherwise the session would silently return after reboot).
+  Future<void> deleteRoom(
+    String epk,
+    String roomId, {
+    String? cwd,
+    bool unregisterDaemon = true,
+  }) async {
+    final sync = _sync;
+    if (sync == null) {
+      throw const ActionFailure('Folder sessions are not available');
+    }
+    if (unregisterDaemon && cwd != null && cwd.isNotEmpty) {
+      try {
+        await sync.deleteSessionOnHost(cwd: cwd, roomId: roomId);
+      } on StateError catch (e) {
+        throw ActionFailure(e.message.toString());
+      } on TimeoutException {
+        throw const ActionFailure('Mac did not answer — try again when it is online');
+      }
+    }
+    await sync.purgeLocalSession(epk, roomId);
+    await _conn.deleteCachedRoom(epk, roomId);
+    // Clear selection + persisted active room if they pointed at the deleted
+    // room, so the next cold start doesn't target a dead destination.
+    final std = toStandardB64(epk);
+    final selEpk = _prefs.selectedPeerEpk;
+    if (selEpk != null &&
+        toStandardB64(selEpk) == std &&
+        (_prefs.selectedRoomId ?? 'main') == roomId) {
+      await _prefs.setSelectedPeerEpk(null);
+    }
+    final peers = await _storage.listPeers();
+    for (final p in peers) {
+      if (toStandardB64(p.remoteEpk) == std && p.roomId == roomId) {
+        await _storage.savePeer(p.copyWith(roomId: null));
+      }
+    }
+  }
 
   @override
   void dispose() {

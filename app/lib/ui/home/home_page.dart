@@ -513,29 +513,42 @@ class HomePage extends StatelessWidget {
                         _confirmCloseSession(context, vm, it);
                       },
               ),
-              ListTile(
-                leading: Icon(
-                  LucideIcons.trash2,
-                  color: isLive ? colors.muted : colors.error,
-                ),
-                enabled: !isLive,
-                title: Text(
-                  'Delete session (local only)',
-                  style: TextStyle(color: isLive ? colors.muted : colors.text),
-                ),
-                subtitle: isLive
-                    ? Text(
-                        'Only available when the room is offline',
-                        style: TextStyle(color: colors.muted, fontSize: 11),
-                      )
-                    : null,
-                onTap: isLive
-                    ? null
-                    : () {
-                        Navigator.of(sheetCtx).pop();
-                        _confirmDelete(context, vm, it);
-                      },
-              ),
+              Builder(builder: (_) {
+                // Delete needs a live relay connection: it asks the Mac to
+                // unregister the daemon owning this room (offline rooms
+                // only; during a WS blip every room looks offline).
+                final relayUp = vm.isRelayConnected;
+                final canDelete = !isLive && relayUp;
+                final subtitle = isLive
+                    ? 'Only available when the room is offline'
+                    : !relayUp
+                        ? 'Reconnect to the relay to delete'
+                        : 'Removes its local history and unregisters its daemon '
+                              'on the Mac so it stays gone after reboot';
+                return ListTile(
+                  leading: Icon(
+                    LucideIcons.trash2,
+                    color: canDelete ? colors.error : colors.muted,
+                  ),
+                  enabled: canDelete,
+                  title: Text(
+                    'Delete session',
+                    style: TextStyle(
+                      color: canDelete ? colors.text : colors.muted,
+                    ),
+                  ),
+                  subtitle: Text(
+                    subtitle,
+                    style: TextStyle(color: colors.muted, fontSize: 11),
+                  ),
+                  onTap: canDelete
+                      ? () {
+                          Navigator.of(sheetCtx).pop();
+                          _confirmDelete(context, vm, it);
+                        }
+                      : null,
+                );
+              }),
             ],
           ),
         );
@@ -612,6 +625,26 @@ class HomePage extends StatelessWidget {
     if (ok != true) return;
     try {
       await vm.closeSession(cwd);
+      // If more than one session exists for this folder, remove the closed one
+      // locally so only 1 remains available in the list.
+      final current = vm.state;
+      if (current is HomeList) {
+        final sameFolder = current.items().where(
+          (item) =>
+              item.peer.remoteEpk == it.peer.remoteEpk &&
+              item.room.cwd == cwd,
+        );
+        if (sameFolder.length > 1) {
+          // The daemon was already stopped by closeSession above — only
+          // purge the stale duplicate tile locally.
+          await vm.deleteRoom(
+            it.peer.remoteEpk,
+            it.room.roomId,
+            cwd: cwd,
+            unregisterDaemon: false,
+          );
+        }
+      }
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Session closed')),
@@ -687,8 +720,9 @@ class HomePage extends StatelessWidget {
           backgroundColor: colors.bg,
           title: Text('Delete session?', style: TextStyle(color: colors.text)),
           content: Text(
-            'Removes locally only. If the session comes back online on '
-            'the Pi, it reappears in the list.',
+            'Removes this session for good: stops + unregisters its daemon on '
+            'the Mac (so it does not come back after reboot) and deletes its '
+            'local chat history.',
             style: TextStyle(color: colors.muted, fontSize: 12),
           ),
           actions: [
@@ -705,7 +739,27 @@ class HomePage extends StatelessWidget {
       },
     );
     if (ok != true) return;
-    await vm.deleteRoom(it.peer.remoteEpk, it.room.roomId);
+    try {
+      await vm.deleteRoom(
+        it.peer.remoteEpk,
+        it.room.roomId,
+        cwd: it.room.cwd,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Session deleted')),
+      );
+    } on ActionFailure catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete session: ${e.message}')),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not delete session: $e')),
+      );
+    }
   }
 
   static Future<void> _open(
