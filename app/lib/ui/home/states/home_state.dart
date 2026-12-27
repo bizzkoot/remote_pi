@@ -106,7 +106,6 @@ class HomeList extends HomeState {
   /// the relay reorders its push payloads.
   List<HomeItem> items({
     String Function(String)? normalizeEpk,
-    bool Function(String epk, String roomId)? isLive,
   }) {
     final sortedPeers = [...peers]
       ..sort(
@@ -120,7 +119,7 @@ class HomeList extends HomeState {
           : p.remoteEpk;
       final rooms = roomsByPeer[key];
       if (rooms == null || rooms.isEmpty) continue;
-      final sortedRooms = [..._dedupeByCwd(rooms, p.remoteEpk, isLive)]
+      final sortedRooms = [...rooms]
         ..sort(
           (a, b) => _roomLabel(
             a,
@@ -133,56 +132,13 @@ class HomeList extends HomeState {
     return out;
   }
 
-  /// Collapse duplicate rooms of the same folder (`folder`, `folder#2`, …)
-  /// into a single tile. Prefers the room that is live right now, else the
-  /// most recent session. Rooms without a cwd can't be grouped, so each
-  /// stays its own tile.
-  static List<RoomInfo> _dedupeByCwd(
-    List<RoomInfo> rooms,
-    String epk,
-    bool Function(String epk, String roomId)? isLive,
-  ) {
-    final byCwd = <String, RoomInfo>{};
-    final out = <RoomInfo>[];
-    for (final r in rooms) {
-      final cwd = r.cwd;
-      if (cwd == null || cwd.isEmpty) {
-        out.add(r);
-        continue;
-      }
-      final prev = byCwd[cwd];
-      if (prev == null) {
-        byCwd[cwd] = r;
-        continue;
-      }
-      final prevLive = isLive?.call(epk, prev.roomId) ?? false;
-      final curLive = isLive?.call(epk, r.roomId) ?? false;
-      final keepCur = curLive != prevLive
-          ? curLive
-          : r.startedAt != prev.startedAt
-              ? r.startedAt > prev.startedAt
-              : r.roomId.compareTo(prev.roomId) < 0;
-      if (keepCur) byCwd[cwd] = r;
-    }
-    out.addAll(byCwd.values);
-    return out;
-  }
-
   static String _peerLabel(PeerRecord p) {
     if (p.nickname != null && p.nickname!.isNotEmpty) return p.nickname!;
     if (p.sessionName.isNotEmpty) return p.sessionName;
     return p.remoteEpk;
   }
 
-  static String _roomLabel(RoomInfo r) {
-    if (r.name != null && r.name!.isNotEmpty) return r.name!;
-    final cwd = r.cwd;
-    if (cwd != null && cwd.isNotEmpty) {
-      final segs = cwd.split('/').where((s) => s.isNotEmpty).toList();
-      if (segs.isNotEmpty) return segs.last;
-    }
-    return r.roomId;
-  }
+  static String _roomLabel(RoomInfo r) => HomeProject.sessionLabel(r);
 
   @override
   bool operator ==(Object other) =>
@@ -203,4 +159,94 @@ class HomeList extends HomeState {
       roomsByPeer.entries.map((e) => '${e.key}:${e.value.length}'),
     ),
   );
+}
+
+/// One project card on Home: every session (room) of the same folder under a
+/// paired peer. Rooms without a `cwd` can't be grouped, so each becomes its own
+/// single-session project.
+class HomeProject {
+  final PeerRecord peer;
+
+  /// Folder path shared by [sessions], or null for an ungrouped room.
+  final String? cwd;
+  final List<RoomInfo> sessions;
+
+  const HomeProject({required this.peer, required this.sessions, this.cwd});
+
+  /// Project label: folder basename → first session name → peer label.
+  String get displayName {
+    final path = cwd;
+    if (path != null && path.isNotEmpty) {
+      final segs = path.split('/').where((s) => s.isNotEmpty).toList();
+      if (segs.isNotEmpty) return segs.last;
+    }
+    if (sessions.isNotEmpty) {
+      final first = sessionLabel(sessions.first);
+      if (first.isNotEmpty) return first;
+    }
+    return HomeList._peerLabel(peer);
+  }
+
+  /// Session row label: room name → cwd basename → roomId.
+  static String sessionLabel(RoomInfo r) {
+    if (r.name != null && r.name!.isNotEmpty) return r.name!;
+    final cwd = r.cwd;
+    if (cwd != null && cwd.isNotEmpty) {
+      final segs = cwd.split('/').where((s) => s.isNotEmpty).toList();
+      if (segs.isNotEmpty) return segs.last;
+    }
+    return r.roomId;
+  }
+
+  /// Group [items] by (peer, cwd). Sessions inside a project: live first, then
+  /// most recent, then label. Projects: peer label, then project label.
+  static List<HomeProject> group(
+    List<HomeItem> items, {
+    bool Function(String epk, String roomId)? isLive,
+  }) {
+    final byKey = <String, HomeProject>{};
+    final order = <String>[];
+    for (final it in items) {
+      final cwd = it.room.cwd;
+      final grouped = cwd != null && cwd.isNotEmpty;
+      final key = grouped
+          ? '${it.peer.remoteEpk}|cwd|$cwd'
+          : '${it.peer.remoteEpk}|room|${it.room.roomId}';
+      final existing = byKey[key];
+      if (existing == null) {
+        byKey[key] = HomeProject(
+          peer: it.peer,
+          cwd: grouped ? cwd : null,
+          sessions: [it.room],
+        );
+        order.add(key);
+      } else {
+        existing.sessions.add(it.room);
+      }
+    }
+    final projects = [for (final k in order) byKey[k]!];
+    for (final p in projects) {
+      p.sessions.sort((a, b) {
+        final al = isLive?.call(p.peer.remoteEpk, a.roomId) ?? false;
+        final bl = isLive?.call(p.peer.remoteEpk, b.roomId) ?? false;
+        if (al != bl) return al ? -1 : 1;
+        if (a.startedAt != b.startedAt) {
+          return b.startedAt.compareTo(a.startedAt);
+        }
+        return sessionLabel(
+          a,
+        ).toLowerCase().compareTo(sessionLabel(b).toLowerCase());
+      });
+    }
+    projects.sort((a, b) {
+      final peerCmp = HomeList._peerLabel(
+        a.peer,
+      ).toLowerCase().compareTo(HomeList._peerLabel(b.peer).toLowerCase());
+      if (peerCmp != 0) return peerCmp;
+      return a.displayName.toLowerCase().compareTo(
+        b.displayName.toLowerCase(),
+      );
+    });
+    return projects;
+  }
 }

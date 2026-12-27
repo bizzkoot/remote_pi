@@ -165,11 +165,11 @@ class HomeViewModel extends ViewModel<HomeState> {
 
   List<HomeItem> _allItems(HomeList s) => s.items(
     normalizeEpk: normalizeEpkForLookup,
-    isLive: _conn.isRoomLive,
   );
 
   /// Plan-38 Fase 3 — the items the current [HomeList.filter] keeps. A pure
   /// view over `state.items()`; returns `const []` outside a list state.
+  /// Filters SESSIONS (one item per room), never projects.
   List<HomeItem> get visibleItems {
     final s = state;
     if (s is! HomeList) return const [];
@@ -180,6 +180,14 @@ class HomeViewModel extends ViewModel<HomeState> {
       HomeFilter.offline => all.where((i) => !_online(i)).toList(),
     };
   }
+
+  /// The current tab's sessions grouped into project cards (one card per cwd
+  /// of a peer; rooms without cwd stay standalone). Sessions inside a project
+  /// are ordered live-first, then most recent.
+  List<HomeProject> get visibleProjects => HomeProject.group(
+    visibleItems,
+    isLive: _conn.isRoomLive,
+  );
 
   /// Plan-38 Fase 3 — per-tab counts for the filter badges. Independent of
   /// the active tab (each badge always shows its own slice's size).

@@ -91,7 +91,7 @@ class SessionTile extends StatelessWidget {
                     iconSize: 18,
                     icon: Icon(LucideIcons.terminal, color: colors.accent),
                   ),
-                _PresenceDot(
+                PresenceDot(
                   isLive: isLive,
                   isReconnecting: isReconnecting,
                   isWorking: isWorking,
@@ -119,11 +119,13 @@ class SessionTile extends StatelessWidget {
   }
 }
 
-class _PresenceDot extends StatelessWidget {
+/// 4-state presence dot shared by session tiles and project cards.
+class PresenceDot extends StatelessWidget {
   final bool isLive;
   final bool isReconnecting;
   final bool isWorking;
-  const _PresenceDot({
+  const PresenceDot({
+    super.key,
     required this.isLive,
     required this.isReconnecting,
     this.isWorking = false,

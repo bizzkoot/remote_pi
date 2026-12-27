@@ -384,6 +384,64 @@ void main() {
     });
 
     test(
+      'same-cwd sessions are filtered per session (not collapsed): online '
+      'sibling and offline sibling each appear in their own tab',
+      () async {
+        final ch = _ControllableChannel();
+        final storage = _FakeStorage([_peerA]);
+        final conn = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: storage,
+          emitDebounce: Duration.zero,
+        );
+        final prefs = Preferences(_FakeSecureStorage());
+        final vm = HomeViewModel(storage, prefs, conn);
+        await conn.connectTo(_peerA);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        ch.pushControl(
+          const RoomAnnounced(
+            peer: 'epk_A',
+            roomId: 'r1',
+            startedAt: 1,
+            cwd: '/x/proj',
+          ),
+        );
+        ch.pushControl(
+          const RoomAnnounced(
+            peer: 'epk_A',
+            roomId: 'r2',
+            startedAt: 2,
+            cwd: '/x/proj',
+            name: 'proj#2',
+          ),
+        );
+        ch.pushControl(const RoomEnded(peer: 'epk_A', roomId: 'r2', sinceTs: 3));
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        expect(vm.counts, (all: 2, online: 1, offline: 1));
+
+        vm.setFilter(HomeFilter.online);
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), ['r1']);
+
+        vm.setFilter(HomeFilter.offline);
+        expect(vm.visibleItems.map((i) => i.room.roomId).toList(), ['r2']);
+
+        vm.setFilter(HomeFilter.all);
+        final projects = vm.visibleProjects;
+        expect(projects, hasLength(1));
+        expect(
+          projects.single.sessions.map((r) => r.roomId).toList(),
+          ['r1', 'r2'],
+        );
+
+        vm.dispose();
+        await conn.disconnect();
+        conn.dispose();
+      },
+    );
+
+    test(
       'setFilter is a no-op when the tab is unchanged, and emits exactly once '
       'when it changes',
       () async {

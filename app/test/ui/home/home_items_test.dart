@@ -84,40 +84,78 @@ void main() {
       expect(cwdRoom.displayName, 'app');
     });
 
-    test('same-cwd duplicates collapse into one tile (latest session)', () {
+    test('one item per room — same-cwd sessions are NOT collapsed', () {
       final list = HomeList(
         peers: [_peer('A')],
         roomsByPeer: {
           'A': [
             const RoomInfo(roomId: 'old', startedAt: 1, cwd: '/x/kommuai'),
             const RoomInfo(roomId: 'dup2', startedAt: 2, cwd: '/x/kommuai'),
-            const RoomInfo(roomId: 'dup4', startedAt: 4, cwd: '/x/kommuai'),
             const RoomInfo(roomId: 'other', startedAt: 1, cwd: '/x/other'),
           ],
         },
       );
       final items = list.items();
-      expect(items, hasLength(2));
+      expect(items, hasLength(3));
       expect(
         items.map((i) => i.room.roomId).toSet(),
-        {'dup4', 'other'},
+        {'old', 'dup2', 'other'},
+      );
+    });
+  });
+
+  group('HomeProject.group()', () {
+    test('groups same-cwd sessions into one project card', () {
+      final items = [
+        HomeItem(
+          peer: _peer('A'),
+          room: const RoomInfo(roomId: 'r1', startedAt: 1, cwd: '/x/proj'),
+        ),
+        HomeItem(
+          peer: _peer('A'),
+          room: const RoomInfo(
+            roomId: 'r2',
+            startedAt: 2,
+            cwd: '/x/proj',
+            name: 'proj#2',
+          ),
+        ),
+        HomeItem(
+          peer: _peer('A'),
+          room: const RoomInfo(roomId: 'r3', startedAt: 1, cwd: '/x/other'),
+        ),
+      ];
+      final projects = HomeProject.group(items);
+      expect(projects, hasLength(2));
+      final proj = projects.firstWhere((p) => p.cwd == '/x/proj');
+      expect(proj.displayName, 'proj');
+      expect(proj.sessions.map((r) => r.roomId).toSet(), {'r1', 'r2'});
+    });
+
+    test('sessions inside a project sort live first, then most recent', () {
+      final projects = HomeProject.group([
+        HomeItem(
+          peer: _peer('A'),
+          room: const RoomInfo(roomId: 'newer', startedAt: 9, cwd: '/x/proj'),
+        ),
+        HomeItem(
+          peer: _peer('A'),
+          room: const RoomInfo(roomId: 'live_old', startedAt: 1, cwd: '/x/proj'),
+        ),
+      ], isLive: (_, roomId) => roomId == 'live_old');
+      expect(
+        projects.single.sessions.map((r) => r.roomId).toList(),
+        ['live_old', 'newer'],
       );
     });
 
-    test('duplicate collision prefers the room that is live now', () {
-      final list = HomeList(
-        peers: [_peer('A')],
-        roomsByPeer: {
-          'A': [
-            const RoomInfo(roomId: 'newer', startedAt: 9, cwd: '/x/p'),
-            const RoomInfo(roomId: 'live_old', startedAt: 1, cwd: '/x/p'),
-          ],
-        },
-      );
-      final items = list.items(
-        isLive: (_, roomId) => roomId == 'live_old',
-      );
-      expect(items.single.room.roomId, 'live_old');
+    test('rooms without cwd stay standalone projects', () {
+      final projects = HomeProject.group([
+        HomeItem(peer: _peer('A'), room: const RoomInfo(roomId: 'a', startedAt: 1)),
+        HomeItem(peer: _peer('A'), room: const RoomInfo(roomId: 'b', startedAt: 2)),
+      ]);
+      expect(projects, hasLength(2));
+      expect(projects.every((p) => p.cwd == null), isTrue);
     });
   });
 }

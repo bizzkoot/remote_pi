@@ -304,8 +304,8 @@ class HomePage extends StatelessWidget {
       ),
     );
 
-    final visible = vm.visibleItems;
-    if (visible.isEmpty) {
+    final projects = vm.visibleProjects;
+    if (projects.isEmpty) {
       // Items exist, but none match this tab → per-tab empty state beneath
       // the tabs (which stay visible so the user can switch back).
       return SliverMainAxisGroup(
@@ -319,19 +319,19 @@ class HomePage extends StatelessWidget {
       );
     }
 
-    // Build the per-peer groups over the VISIBLE items: each group is
-    // [header, tile, tile, …]. Plan-18 follow-up — always include a header
-    // even when there's a single Mac, per the mock. A peer with no visible
-    // item in this filter contributes no header (the `lastEpk` cursor only
-    // advances on rows we actually render).
+    // Build the per-peer groups over the VISIBLE projects: each group is
+    // [header, project card, project card, …]. Plan-18 follow-up — always
+    // include a header even when there's a single Mac, per the mock. A peer
+    // with no visible session in this filter contributes no header (the
+    // `lastEpk` cursor only advances on rows we actually render).
     final children = <Widget>[];
     String? lastEpk;
-    for (final it in visible) {
-      if (it.peer.remoteEpk != lastEpk) {
-        children.add(PeerSectionHeader(peer: it.peer));
-        lastEpk = it.peer.remoteEpk;
+    for (final p in projects) {
+      if (p.peer.remoteEpk != lastEpk) {
+        children.add(PeerSectionHeader(peer: p.peer));
+        lastEpk = p.peer.remoteEpk;
       }
-      children.add(_buildItemRowAt(context, vm, state, it));
+      children.add(_buildProjectCard(context, vm, p));
     }
     return SliverMainAxisGroup(
       slivers: [
@@ -349,39 +349,73 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Widget _buildItemRowAt(
+  /// One project: a plain session tile when it has a single session (keeps
+  /// tap-to-open + long-press where it always was), or a project card with
+  /// nested session rows when the folder runs several sessions.
+  Widget _buildProjectCard(
     BuildContext context,
     HomeViewModel vm,
-    HomeList state,
-    HomeItem it,
+    HomeProject project,
   ) {
     final colors = context.colors;
-    final isLive = vm.isRoomLive(it.peer.remoteEpk, it.room.roomId);
+    final peer = project.peer;
     final isReconnecting = !vm.isRelayConnected;
-    final isWorking = vm.isRoomWorking(it.peer.remoteEpk, it.room.roomId);
     // Plan/tablet — highlight the open session, but only in the two-pane
     // layout (on phone the list is covered by the pushed chat, so a
     // persistent highlight would be meaningless).
-    final isSelected =
-        isWideLayout(context) &&
-        context.watch<SessionSelection>().matches(
-          it.peer.remoteEpk,
-          it.room.roomId,
-        );
+    final selection = isWideLayout(context)
+        ? context.watch<SessionSelection>()
+        : null;
+    bool isSelected(RoomInfo r) =>
+        selection != null && selection.matches(peer.remoteEpk, r.roomId);
+
+    if (project.sessions.length == 1) {
+      final room = project.sessions.single;
+      final it = HomeItem(peer: peer, room: room);
+      final isLive = vm.isRoomLive(peer.remoteEpk, room.roomId);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SessionTile(
+            peer: peer,
+            isLive: isLive,
+            isReconnecting: isReconnecting,
+            isWorking: vm.isRoomWorking(peer.remoteEpk, room.roomId),
+            isSelected: isSelected(room),
+            room: room,
+            onOpen: () => _open(context, vm, peer, room),
+            onLongPress: () =>
+                _showSessionMenu(context, vm, it, isLive: isLive),
+            onActivate: !isReconnecting && room.cwd != null
+                ? () => _activate(context, vm, it)
+                : null,
+          ),
+          Divider(color: colors.border, height: 1),
+        ],
+      );
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SessionTile(
-          peer: it.peer,
-          isLive: isLive,
+        ProjectCard(
+          project: project,
+          isLive: (r) => vm.isRoomLive(peer.remoteEpk, r.roomId),
           isReconnecting: isReconnecting,
-          isWorking: isWorking,
+          isWorking: (r) => vm.isRoomWorking(peer.remoteEpk, r.roomId),
           isSelected: isSelected,
-          room: it.room,
-          onOpen: () => _open(context, vm, it.peer, it.room),
-          onLongPress: () => _showSessionMenu(context, vm, it, isLive: isLive),
-          onActivate: !isLive && !isReconnecting && it.room.cwd != null
-              ? () => _activate(context, vm, it)
+          onOpen: (r) => _open(context, vm, peer, r),
+          onLongPress: (r) {
+            final it = HomeItem(peer: peer, room: r);
+            _showSessionMenu(
+              context,
+              vm,
+              it,
+              isLive: vm.isRoomLive(peer.remoteEpk, r.roomId),
+            );
+          },
+          onActivate: (r) => !isReconnecting && r.cwd != null
+              ? () => _activate(context, vm, HomeItem(peer: peer, room: r))
               : null,
         ),
         Divider(color: colors.border, height: 1),
@@ -422,22 +456,28 @@ class HomePage extends StatelessWidget {
               ListTile(
                 leading: Icon(
                   LucideIcons.power,
-                  color: it.room.cwd == null ? colors.muted : colors.error,
+                  color: !isLive || it.room.cwd == null
+                      ? colors.muted
+                      : colors.error,
                 ),
-                enabled: it.room.cwd != null,
+                enabled: isLive && it.room.cwd != null,
                 title: Text(
                   'Close session',
                   style: TextStyle(
-                    color: it.room.cwd == null ? colors.muted : colors.error,
+                    color: !isLive || it.room.cwd == null
+                        ? colors.muted
+                        : colors.error,
                   ),
                 ),
                 subtitle: Text(
                   it.room.cwd == null
                       ? 'Folder path unknown'
-                      : 'Stop the daemon and remove it from this Mac',
+                      : !isLive
+                          ? 'Session is offline — use Delete session below'
+                          : 'Stop the daemon and remove it from this Mac',
                   style: TextStyle(color: colors.muted, fontSize: 11),
                 ),
-                onTap: it.room.cwd == null
+                onTap: !isLive || it.room.cwd == null
                     ? null
                     : () {
                         Navigator.of(sheetCtx).pop();
@@ -485,19 +525,23 @@ class HomePage extends StatelessWidget {
     final cwd = it.room.cwd;
     if (cwd == null) return;
     final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Starting session…')),
+    );
     try {
       await vm.activateSession(cwd);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Starting session…')),
-      );
     } on ActionFailure catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Could not start session: ${e.message}')),
-      );
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Could not start session: ${e.message}')),
+        );
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text('Could not start session: $e')),
-      );
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Could not start session: $e')),
+        );
     }
   }
 
