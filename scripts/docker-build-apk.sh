@@ -18,9 +18,17 @@ ANDROID_CMAKE="$ANDROID_CACHE/cmake"
 ANDROID_LICENSES="$ANDROID_CACHE/licenses"
 
 case "$MODE" in
-  debug|release) ;;
+  debug)
+    BUILD_CMD="flutter build apk --debug"
+    ;;
+  release)
+    BUILD_CMD="flutter build apk --release"
+    ;;
+  release-arm64)
+    BUILD_CMD="flutter build apk --release --target-platform android-arm64"
+    ;;
   *)
-    echo "usage: $0 [debug|release]" >&2
+    echo "usage: $0 [debug|release|release-arm64]" >&2
     exit 2
     ;;
 esac
@@ -54,4 +62,4 @@ docker run --rm "${tty_args[@]}" \
   -v "$ANDROID_LICENSES":/opt/android-sdk-linux/licenses \
   -w /work/app \
   "$IMAGE" \
-  bash -lc "yes | flutter doctor --android-licenses >/dev/null && flutter pub get && flutter build apk --$MODE"
+  bash -lc "yes | flutter doctor --android-licenses >/dev/null && flutter pub get && $BUILD_CMD"
