@@ -224,7 +224,7 @@ class _PasteQrSheetBodyState extends State<_PasteQrSheetBody> {
                   borderRadius: BorderRadius.all(Radius.circular(6)),
                 ),
               ),
-              child: const Text(
+              child: Text(
                 'Pair',
                 style: TextStyle(
                   fontFamily: kMonoFamily,

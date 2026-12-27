@@ -236,7 +236,7 @@ class _QuickActionsSheetBodyState extends State<QuickActionsSheetBody> {
                 foregroundColor: colors.onAccent,
               ),
               onPressed: () => Navigator.of(dCtx).pop(true),
-              child: const Text(
+              child: Text(
                 'Start new',
                 style: TextStyle(fontFamily: kMonoFamily),
               ),

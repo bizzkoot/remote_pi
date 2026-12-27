@@ -458,7 +458,7 @@ class _ErrorState extends StatelessWidget {
               foregroundColor: colors.accent,
               side: BorderSide(color: colors.border),
             ),
-            child: const Text(
+            child: Text(
               'Retry',
               style: TextStyle(fontFamily: kMonoFamily, fontSize: 12),
             ),

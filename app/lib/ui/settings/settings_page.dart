@@ -102,7 +102,7 @@ class _AddPairingButton extends StatelessWidget {
         icon: const Icon(LucideIcons.scanQrCode, size: 18),
         label: Text(
           'Add new pairing',
-          style: const TextStyle(fontFamily: kMonoFamily, fontSize: 13),
+          style: TextStyle(fontFamily: kMonoFamily, fontSize: 13),
         ),
       ),
     );
@@ -140,12 +140,12 @@ class _RelaySectionState extends State<_RelaySection> {
     setState(() => _error = err);
     if (err == null) {
       messenger.showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
             'Relay updated',
             style: TextStyle(fontFamily: kMonoFamily),
           ),
-          duration: Duration(seconds: 2),
+          duration: const Duration(seconds: 2),
         ),
       );
     }
@@ -220,7 +220,7 @@ class _RelaySectionState extends State<_RelaySection> {
                       ),
                       child: Text(
                         'Save',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: kMonoFamily,
                           fontSize: 13,
                         ),
@@ -234,7 +234,7 @@ class _RelaySectionState extends State<_RelaySection> {
                       },
                       child: Text(
                         'Use default Relay',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: kMonoFamily,
                           fontSize: 13,
                         ),

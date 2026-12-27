@@ -9,7 +9,7 @@ import 'package:app/ui/core/themes/app_colors.dart';
 /// **To swap the app font, change this one line.** Bundle a real font in
 /// `pubspec.yaml` under this family name (e.g. JetBrains Mono) and it flows
 /// everywhere automatically. `'Courier'` is the platform fallback.
-const String kMonoFamily = 'Courier';
+final String kMonoFamily = GoogleFonts.jetBrainsMono().fontFamily!;
 
 /// Sans family for body/system text. `null` → the platform default sans.
 /// Set to a bundled family name to override globally.
@@ -71,11 +71,16 @@ class AppTypography extends ThemeExtension<AppTypography> {
   /// Build the style set for a given color palette so text colors track the
   /// active theme. [monoColor] is the resting mono text color (was the
   /// hardcoded `0xFFE6E6E6` in dark).
-  factory AppTypography.fromColors(AppColors c, {required Color monoColor}) {
+  factory AppTypography.fromColors(
+    AppColors c, {
+    required Color monoColor,
+    FontWeight monoWeight = FontWeight.w400,
+  }) {
     return AppTypography(
       mono: TextStyle(
         fontFamily: kMonoFamily,
         fontSize: 12.5,
+        fontWeight: monoWeight,
         color: monoColor,
         height: 1.5,
         letterSpacing: 0,
@@ -83,6 +88,7 @@ class AppTypography extends ThemeExtension<AppTypography> {
       monoSmall: TextStyle(
         fontFamily: kMonoFamily,
         fontSize: 11.0,
+        fontWeight: monoWeight,
         color: c.muted2,
         height: 1.4,
       ),

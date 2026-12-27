@@ -110,11 +110,22 @@ class _RemotePiAppState extends State<RemotePiApp> with WidgetsBindingObserver {
           // REPLACES the platform scaler, which is deliberate: Flutter can't
           // read iOS's per-app Text Size anyway (it only reads the global
           // accessibility setting), so honoring both would compound them.
-          builder: (context, child) => MediaQuery.withClampedTextScaling(
-            minScaleFactor: prefs.fontScale.factor,
-            maxScaleFactor: prefs.fontScale.factor,
-            child: child ?? const SizedBox.shrink(),
-          ),
+          builder: (context, child) {
+            final scaled = MediaQuery.withClampedTextScaling(
+              minScaleFactor: prefs.fontScale.factor,
+              maxScaleFactor: prefs.fontScale.factor,
+              child: child ?? const SizedBox.shrink(),
+            );
+            // Bump default text weight slightly when scaled below 1.0 so small
+            // monospace strokes stay crisp and don't look thin.
+            if (prefs.fontScale.factor < 1.0) {
+              return DefaultTextStyle.merge(
+                style: const TextStyle(fontWeight: FontWeight.w500),
+                child: scaled,
+              );
+            }
+            return scaled;
+          },
         ),
       ),
     );
