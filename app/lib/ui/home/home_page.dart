@@ -52,7 +52,21 @@ class HomePage extends StatelessWidget {
           onRefresh: vm.refresh,
           backgroundColor: colors.surface,
           color: colors.accent,
-          child: CustomScrollView(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragEnd: (details) {
+              if (state is! HomeList) return;
+              final vx = details.primaryVelocity ?? 0;
+              if (vx.abs() < 200) return;
+              final values = HomeFilter.values;
+              final idx = values.indexOf(state.filter);
+              if (vx < 0 && idx < values.length - 1) {
+                vm.setFilter(values[idx + 1]);
+              } else if (vx > 0 && idx > 0) {
+                vm.setFilter(values[idx - 1]);
+              }
+            },
+            child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               _buildLargeTitleBar(context, vm, state),
@@ -75,6 +89,7 @@ class HomePage extends StatelessWidget {
                 HomeList() => _buildListSlivers(context, vm, state),
               },
             ],
+          ),
           ),
         ),
       ),
@@ -297,10 +312,24 @@ class HomePage extends StatelessWidget {
     // Plan-38 Fase 3 — presence filter at the top of the list. Pure view:
     // tapping a tab only swaps `state.filter` → `vm.visibleItems` re-derives.
     final tabs = SliverToBoxAdapter(
-      child: HomeFilterTabs(
-        filter: state.filter,
-        counts: counts,
-        onSelected: vm.setFilter,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragEnd: (details) {
+          final vx = details.primaryVelocity ?? 0;
+          if (vx.abs() < 200) return;
+          final values = HomeFilter.values;
+          final idx = values.indexOf(state.filter);
+          if (vx < 0 && idx < values.length - 1) {
+            vm.setFilter(values[idx + 1]);
+          } else if (vx > 0 && idx > 0) {
+            vm.setFilter(values[idx - 1]);
+          }
+        },
+        child: HomeFilterTabs(
+          filter: state.filter,
+          counts: counts,
+          onSelected: vm.setFilter,
+        ),
       ),
     );
 

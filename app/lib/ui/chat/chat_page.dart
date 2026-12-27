@@ -78,7 +78,19 @@ class ChatPage extends StatelessWidget {
               _RevokedBanner(onRePair: () => context.go('/pair')),
             // Plan/73 — progresso do download de arquivo do Mac (idle → nada).
             const DownloadBanner(),
-            Expanded(child: _buildBody(context, state, vm)),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragEnd: (details) {
+                  if (!showBack) return;
+                  final vx = details.primaryVelocity ?? 0;
+                  if (vx > 250) {
+                    context.canPop() ? context.pop() : context.go('/home');
+                  }
+                },
+                child: _buildBody(context, state, vm),
+              ),
+            ),
             _buildInput(context, state, vm),
           ],
         ),
@@ -157,14 +169,23 @@ class ChatPage extends StatelessWidget {
     // device from frame 1 and doesn't flip when the PeerRecord loads.
     final peerLabel = _peerDisplayName(peer, initialDevice);
 
-    return Container(
-      height: 56,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      decoration: BoxDecoration(
-        color: colors.bg,
-        border: Border(bottom: BorderSide(color: colors.border)),
-      ),
-      child: Row(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragEnd: (details) {
+        if (!showBack) return;
+        final vx = details.primaryVelocity ?? 0;
+        if (vx > 250) {
+          context.canPop() ? context.pop() : context.go('/home');
+        }
+      },
+      child: Container(
+        height: 56,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        decoration: BoxDecoration(
+          color: colors.bg,
+          border: Border(bottom: BorderSide(color: colors.border)),
+        ),
+        child: Row(
         children: [
           if (showBack)
             IconButton(
@@ -271,6 +292,7 @@ class ChatPage extends StatelessWidget {
             },
           ),
         ],
+      ),
       ),
     );
   }
