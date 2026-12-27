@@ -60,6 +60,7 @@ import {
 import { SelfRevoke } from "./mesh/self_revoke.js";
 import { resolveSlashCommand } from "./slash/expander.js";
 import { SLASH_BUILTINS } from "./slash/builtins.js";
+import { startFilesPruner } from "./files/prune.js";
 import type { MeshTopologySnapshot } from "./mesh/siblings.js";
 import type {
   ClientMessage,
@@ -2562,6 +2563,10 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // bound to the current session.
   pi.on("session_start", (_event, ctx) => {
     _lastEventCtx = ctx;
+    // Periodically prune stale shared files (>1h) in <cwd>/.pi/files.
+    startFilesPruner(
+      (ctx as { cwd?: string }).cwd || process.cwd(),
+    );
     // session_shutdown disposes per-session pi-ask subscriptions. A host that
     // reuses this module instance does NOT re-run the factory, so rebind the
     // bridge here; fresh-module hosts already created theirs in the factory.
