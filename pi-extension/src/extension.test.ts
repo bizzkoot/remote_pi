@@ -8,6 +8,7 @@ import { describe, expect, test, vi, beforeEach, afterEach } from "vitest";
 import { EventEmitter } from "node:events";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -3337,6 +3338,25 @@ describe("rooms wiring", () => {
     expect(_getState()).toBe("idle");
   });
 
+  test("initial Relay failure retries until the relay is reachable (boot before network)", async () => {
+    let attempts = 0;
+    _defaultConnectImpl = async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("ECONNREFUSED");
+    };
+
+    captureHandler("remote-pi");
+    const ctx = makeMockCtx("/tmp/remote-pi-initial-retry");
+    await _connectForTest(ctx);
+    expect(_getState()).toBe("idle");
+    expect(relayInstances).toHaveLength(1);
+
+    await vi.waitFor(() => {
+      expect(relayInstances).toHaveLength(2);
+      expect(_getState()).toBe("started");
+    }, { timeout: 4000 });
+  });
+
   test("PeerChannel outer envelope omits `room` field (defensive, until W1.A/C ready)", async () => {
     captureHandler("remote-pi");
     await _connectForTest(makeMockCtx("/tmp/remote-pi-room-test"));
@@ -4747,6 +4767,63 @@ describe("same-folder same-name → #N suffix (no refusal)", () => {
       delete process.env["REMOTE_PI_DAEMON"];
       delete process.env["REMOTE_PI_DIRECT_CONFIG"];
       _resetCwdLockForTest();
+    }
+  });
+
+  test("manual launch takes #1 over a registered daemon holding the base lock (stops the daemon)", async () => {
+    const home = mkdtempSync("/tmp/rp-preempt-");
+    const prevHome = process.env["REMOTE_PI_HOME"];
+    process.env["REMOTE_PI_HOME"] = home;
+    process.env["REMOTE_PI_DIRECT_CONFIG"] = JSON.stringify({
+      agent_name: "Backoffice",
+      auto_start_relay: false,
+    });
+    const cwd = "/home/user/projects/remote_pi";
+    mkdirSync(join(home, ".pi", "remote"), { recursive: true });
+    writeFileSync(
+      join(home, ".pi", "remote", "daemons.json"),
+      JSON.stringify({ daemons: [{ cwd, name: "Backoffice" }] }),
+    );
+    const supervisor = await import("./daemon/supervisor.js");
+    const sockPath = supervisor.getSupervisorSockPath();
+    // The daemon process holds the base lock; the fake supervisor releases it
+    // when the manual launch asks to stop the daemon.
+    const held = await acquireCwdLock(cwd, "Backoffice");
+    expect(held.ok).toBe(true);
+    const stops: string[] = [];
+    const server = createServer((sock) => {
+      let buf = "";
+      sock.setEncoding("utf8");
+      sock.on("data", (chunk: string) => {
+        buf += chunk;
+        const nl = buf.indexOf("\n");
+        if (nl < 0) return;
+        const req = JSON.parse(buf.slice(0, nl)) as { op?: string; id?: string };
+        if (req.op === "stop") {
+          stops.push(String(req.id));
+          if (held.ok) held.release();
+          sock.end(JSON.stringify({ ok: true, data: { id: req.id, stopped: true } }) + "\n");
+        } else {
+          sock.end(JSON.stringify({ ok: false, error: "unexpected" }) + "\n");
+        }
+      });
+    });
+    await new Promise<void>((res) => server.listen(sockPath, res));
+    try {
+      const root = captureHandler("remote-pi");
+      await root("", makeMockCtx(cwd));
+
+      expect(stops).toHaveLength(1);
+      expect(_getLockedNameForTest()).toBe("Backoffice");
+      expect(_hasMeshNodeForTest()).toBe(true);
+      if (held.ok) held.release();
+    } finally {
+      await new Promise<void>((res) => server.close(() => res()));
+      delete process.env["REMOTE_PI_DIRECT_CONFIG"];
+      if (prevHome === undefined) delete process.env["REMOTE_PI_HOME"];
+      else process.env["REMOTE_PI_HOME"] = prevHome;
+      _resetCwdLockForTest();
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

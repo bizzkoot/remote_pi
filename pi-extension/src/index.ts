@@ -1326,6 +1326,13 @@ function _getSyncLimit(): number {
 const RECONNECT_BACKOFFS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 let _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let _reconnectAttempt = 0;
+// Boot-time connect retries. launchd spawns the daemons before the network /
+// relay is reachable (very common at login), and the first `_cmdStart` used to
+// fail once and leave the room offline forever. Retry the whole start with a
+// fresh backoff chain until it succeeds.
+const INITIAL_CONNECT_BACKOFFS_MS = [1_000, 5_000, 15_000, 30_000];
+let _initialConnectTimer: ReturnType<typeof setTimeout> | null = null;
+let _initialConnectAttempt = 0;
 // Every initial connect/reconnect candidate captures this generation. Stop,
 // relay-off, and an unexpected close invalidate older async continuations.
 let _relayLifecycleGeneration = 0;
@@ -1686,6 +1693,36 @@ function _isCurrentReconnect(
     _relay === null &&
     _relayUrl === url
   );
+}
+
+function _cancelInitialConnectRetry(): void {
+  if (_initialConnectTimer !== null) {
+    clearTimeout(_initialConnectTimer);
+    _initialConnectTimer = null;
+  }
+  _initialConnectAttempt = 0;
+}
+
+/**
+ * Re-arm a full `_cmdStart` after a transient initial relay-connect failure
+ * (relay/network not up yet at boot, relay restarting). Captures the ctx so a
+ * retry succeeds through the normal start path (room id, mesh, auto-listener).
+ */
+function _scheduleInitialConnectRetry(
+  ctx: Pick<ExtensionContext, "ui" | "cwd">,
+): void {
+  if (_disposed || _initialConnectTimer !== null) return;
+  const idx = Math.min(
+    _initialConnectAttempt,
+    INITIAL_CONNECT_BACKOFFS_MS.length - 1,
+  );
+  const delay = INITIAL_CONNECT_BACKOFFS_MS[idx]!;
+  _initialConnectAttempt += 1;
+  _initialConnectTimer = setTimeout(() => {
+    _initialConnectTimer = null;
+    if (_disposed || _state !== "idle") return;
+    void _cmdStart(ctx).catch(() => { /* failure re-arms the timer */ });
+  }, delay);
 }
 
 function _scheduleReconnect(
@@ -2627,6 +2664,7 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     _rootLifecycleGeneration += 1;
     _relayLifecycleGeneration += 1;
     _meshJoinGeneration += 1;
+    _cancelInitialConnectRetry();
     // The bridge owns live pi.events subscriptions + flow TTLs. Dispose before
     // the outgoing session is replaced so stale listeners cannot leak or
     // double-broadcast. session_start rebinds it on module-reuse hosts; fresh
@@ -2902,6 +2940,46 @@ async function _cmdRoot(
   }
 }
 
+/**
+ * A supervised daemon in this folder holds the base `(cwd, name)` lock — even
+ * when its relay room is offline, the process is alive and owns the name.
+ * When the user launches Pi manually here, the manual session wins `#1`: stop
+ * the daemon via the supervisor (releases lock + broker name; Pi's `--continue`
+ * keeps the conversation) and retry the base lock. Returns the acquired lock,
+ * or null to fall back to the `#N` suffix (no daemon registered / supervisor
+ * offline).
+ */
+async function _claimBaseLockOverDaemon(
+  cwd: string,
+  name: string,
+  isCurrent: () => boolean,
+): Promise<AcquiredLock | null> {
+  let canonCwd = cwd;
+  try { canonCwd = realpathSync(cwd); } catch { /* cwd missing — use raw path */ }
+  const entry = listDaemons().find((d) => d.cwd === canonCwd && d.name === name);
+  if (!entry) return null;
+  try {
+    await callSupervisor({ op: "stop", id: entry.id });
+  } catch {
+    return null; // supervisor offline / daemon unknown — fall back to #N
+  }
+  if (!isCurrent()) return null;
+  // The child's UDS lock releases when the process exits; retry briefly in case
+  // the socket teardown lands just after the supervisor's stop reply.
+  for (let i = 0; i < 20; i++) {
+    const result = await acquireCwdLock(cwd, name);
+    if (!isCurrent()) {
+      if (result.ok) {
+        try { result.release(); } catch { /* best-effort stale lock cleanup */ }
+      }
+      return null;
+    }
+    if (result.ok) return result;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return null;
+}
+
 async function _cmdRootInner(
   ctx: Pick<ExtensionContext, "ui" | "cwd">,
   rootLifecycleGeneration: number,
@@ -2934,6 +3012,16 @@ async function _cmdRootInner(
         return;
       }
       if (result.ok) { _cwdLock = result; _lockedName = candidate; break; }
+      // Manual launch in a folder whose base name is held by a supervised
+      // daemon: the manual session wins `#1` (stop the daemon, retry base).
+      if (n === 1 && !isDaemon) {
+        const claimed = await _claimBaseLockOverDaemon(
+          cwd,
+          candidate,
+          () => _isCurrentRootLifecycle(rootLifecycleGeneration),
+        );
+        if (claimed) { _cwdLock = claimed; _lockedName = candidate; break; }
+      }
     }
     if (_cwdLock === null) {
       if (!_isCurrentRootLifecycle(rootLifecycleGeneration)) return;
@@ -3026,6 +3114,10 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   if (_state !== "idle") {
     ctx.ui.notify("[remote-pi] Already started.", "warning");
     return;
+  }
+  if (_initialConnectTimer !== null) {
+    clearTimeout(_initialConnectTimer);
+    _initialConnectTimer = null;
   }
   const lifecycleGeneration = ++_relayLifecycleGeneration;
   const isCurrentCandidate = (): boolean => (
@@ -3177,7 +3269,13 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
       );
       return;
     }
-    ctx.ui.notify(`[remote-pi] relay connect failed: ${String(err)}`, "error");
+    ctx.ui.notify(
+      `[remote-pi] relay connect failed: ${String(err)} — retrying in background`,
+      "error",
+    );
+    // Keep state idle and re-run the full start on a backoff: at login the
+    // network/relay is often not reachable yet for the supervised daemons.
+    _scheduleInitialConnectRetry(ctx);
     return;
   }
 
@@ -3194,6 +3292,7 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   _peerShort = myShort;
   _myRoomId = roomId;
   _state = "started";
+  _initialConnectAttempt = 0;
   // Set _sessionStartedAt ONLY on first /remote-pi start since process boot.
   // Subsequent start cycles (after stop) preserve the original epoch so the
   // app keeps treating it as the same session (and merges new events from
@@ -3391,6 +3490,7 @@ async function _cmdStop(ctx: Pick<ExtensionContext, "ui">): Promise<void> {
   // published yet.
   _rootLifecycleGeneration += 1;
   _meshJoinGeneration += 1;
+  _cancelInitialConnectRetry();
   const meshUp = _meshNode !== null;
   const relayUp = _state !== "idle";
   if (!meshUp && !relayUp) {
@@ -4876,7 +4976,8 @@ export function _routeClientMessageFrom(
           type: "action_error",
           in_reply_to: msg.id,
           action: "session_new",
-          error: "newSession unavailable (no command ctx yet)",
+          error:
+            "newSession unavailable (run /remote-pi once in the Mac terminal, or start this folder as a daemon)",
         });
         break;
       }
