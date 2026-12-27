@@ -52,6 +52,8 @@ class SettingsPage extends StatelessWidget {
           Divider(color: colors.border, height: 1),
           const _DisplaySection(),
           Divider(color: colors.border, height: 1),
+          const _MacSection(),
+          Divider(color: colors.border, height: 1),
           const _SectionHeader('Pairings'),
           switch (state) {
             SettingsLoading() => Padding(
@@ -357,6 +359,81 @@ class _DisplaySection extends StatelessWidget {
           ),
           value: prefs.enterToSend,
           onChanged: (v) => prefs.setEnterToSend(v),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+}
+
+/// Plan/74 — host power action. Destructive and one-way (no WoL): the app
+/// cannot turn the Mac back on, so it lives behind a confirmation dialog.
+class _MacSection extends StatelessWidget {
+  const _MacSection();
+
+  Future<void> _confirmAndShutDown(BuildContext context) async {
+    final vm = context.read<SettingsViewModel>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) {
+        final colors = dCtx.colors;
+        return AlertDialog(
+          backgroundColor: colors.surface,
+          title: Text('Shut down Mac?', style: TextStyle(color: colors.text)),
+          content: Text(
+            'Turns off the Mac running Pi. Any in-flight turn is cancelled '
+            'first. You will need physical access to turn it back on.',
+            style: TextStyle(color: colors.muted2, fontSize: 12),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(false),
+              child: Text('Cancel', style: TextStyle(color: colors.muted2)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dCtx).pop(true),
+              child: Text('Shut down', style: TextStyle(color: colors.error)),
+            ),
+          ],
+        );
+      },
+    );
+    if (ok != true || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final err = await vm.shutdownHost();
+    if (err == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Shutting down Mac...')),
+      );
+    } else {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not shut down: $err')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionHeader('Mac'),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+          leading: Icon(LucideIcons.power, color: colors.error, size: 20),
+          title: Text(
+            'Shut down Mac',
+            style: context.typo.sansBody.copyWith(color: colors.error),
+          ),
+          subtitle: Text(
+            'Turns off the Mac running Pi. Cancels any in-flight turn first.',
+            style: context.typo.sansBody.copyWith(
+              color: colors.muted,
+              fontSize: 12,
+            ),
+          ),
+          onTap: () => _confirmAndShutDown(context),
         ),
         const SizedBox(height: 8),
       ],

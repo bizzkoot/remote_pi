@@ -212,6 +212,8 @@ export type ClientMessage =
   | { type: "folders_list"; id: string; path?: string }
   | { type: "session_open_folder"; id: string; cwd: string; name?: string }
   | { type: "session_close"; id: string; cwd: string }
+  // Plan/74 — power off the Mac that runs the extension.
+  | { type: "host_shutdown"; id: string }
   // Slash-command discovery + explicit invocation from the app picker.
   | { type: "list_commands"; id: string }
   | { type: "command_invoke"; id: string; text: string };
@@ -414,7 +416,8 @@ export type ActionName =
   | "thinking_set"
   | "folders_list"
   | "session_open_folder"
-  | "session_close";
+  | "session_close"
+  | "host_shutdown";
 
 /**
  * Plan/28 — Mirror of the SDK's `ThinkingLevel` (defined in

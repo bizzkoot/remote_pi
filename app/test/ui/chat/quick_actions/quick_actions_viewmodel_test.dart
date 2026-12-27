@@ -76,6 +76,9 @@ class _FakeActionsRepository implements IActionsRepository {
   Future<void> closeSession(String cwd) async {}
 
   @override
+  Future<void> shutdownHost() async {}
+
+  @override
   void dispose() {}
 }
 

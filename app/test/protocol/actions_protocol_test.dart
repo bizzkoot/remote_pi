@@ -47,6 +47,11 @@ void main() {
       expect(ListModels(id: 'r6').toJson(),
           {'type': 'list_models', 'id': 'r6'});
     });
+
+    test('HostShutdown encodes as host_shutdown (plan/74)', () {
+      expect(HostShutdown(id: 'r9').toJson(),
+          {'type': 'host_shutdown', 'id': 'r9'});
+    });
   });
 
   group('ThinkingLevel — wire round-trip', () {
@@ -79,6 +84,7 @@ void main() {
       );
       expect(ActionName.fromWire('model_set'), ActionName.modelSet);
       expect(ActionName.fromWire('thinking_set'), ActionName.thinkingSet);
+      expect(ActionName.fromWire('host_shutdown'), ActionName.hostShutdown);
     });
 
     test('unknown action returns null', () {

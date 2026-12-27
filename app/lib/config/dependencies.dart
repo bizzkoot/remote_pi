@@ -158,6 +158,7 @@ Future<void> setupDependencies() async {
       _injector.get<Preferences>(),
       _injector.get<ConnectionManager>(),
       _injector.get<MeshSyncService>(),
+      _injector.get<IActionsRepository>(),
     ),
   );
   _injector.addViewModel<PairingViewModel>(

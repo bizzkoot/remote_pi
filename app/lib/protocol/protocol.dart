@@ -599,7 +599,8 @@ enum ActionName {
   thinkingSet('thinking_set'),
   foldersList('folders_list'),
   sessionOpenFolder('session_open_folder'),
-  sessionClose('session_close');
+  sessionClose('session_close'),
+  hostShutdown('host_shutdown');
 
   final String wire;
   const ActionName(this.wire);
@@ -793,6 +794,15 @@ class SessionClose extends ClientMessage {
     'id': id,
     'cwd': cwd,
   };
+}
+
+/// Plan/74 — power off the Mac running the paired Pi.
+class HostShutdown extends ClientMessage {
+  final String id;
+  HostShutdown({required this.id});
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'host_shutdown', 'id': id};
 }
 
 class ListCommands extends ClientMessage {

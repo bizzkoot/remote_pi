@@ -1,3 +1,4 @@
+import 'package:app/data/actions/actions_repository.dart';
 import 'package:app/data/mesh/mesh_sync_service.dart';
 import 'package:app/data/preferences/preferences.dart';
 import 'package:app/data/transport/connection_manager.dart';
@@ -21,9 +22,11 @@ class SettingsViewModel extends ViewModel<SettingsState> {
   /// safety net in [MeshSyncService] refuses to publish members=[] and
   /// the next `pullOnDemand` resurrects the peer from the stale blob.
   final MeshSyncService? _meshSync;
+  /// Plan/74 — optional in tests; required in production for "Shut down Mac".
+  final IActionsRepository? _actions;
   bool _disposed = false;
 
-  SettingsViewModel(this._storage, this._prefs, this._conn, [this._meshSync])
+  SettingsViewModel(this._storage, this._prefs, this._conn, [this._meshSync, this._actions])
     : super(const SettingsLoading()) {
     _load();
   }
@@ -120,6 +123,21 @@ class SettingsViewModel extends ViewModel<SettingsState> {
       await _prefs.setOnboardingCompleted(false);
     }
     await _load();
+  }
+
+  /// Plan/74 — power off the Mac running the paired Pi. Returns an error
+  /// message, or null when the Pi ACKed (it powers off right after).
+  Future<String?> shutdownHost() async {
+    final actions = _actions;
+    if (actions == null) return 'Actions unavailable';
+    try {
+      await actions.shutdownHost();
+      return null;
+    } on ActionFailure catch (e) {
+      return e.message;
+    } catch (e) {
+      return '$e';
+    }
   }
 
   @override

@@ -98,6 +98,7 @@ import {
 } from "./session/global_config.js";
 import { acquireCwdLock, type AcquiredLock } from "./session/cwd_lock.js";
 import { FileServer } from "./files/serve.js";
+import { handleHostShutdown } from "./host/power.js";
 import {
   addAllowedRoot,
   assertAllowedPath,
@@ -5045,6 +5046,14 @@ export function _routeClientMessageFrom(
           });
         }
       })();
+      break;
+    }
+    case "host_shutdown": {
+      // Plan/74 — ACK first, then abort the in-flight turn and power the Mac
+      // off (osascript; runs as the logged-in user, no sudo).
+      handleHostShutdown((m) => sender.send(m), msg.id, {
+        abortTurn: () => { _abortCurrentTurn(); },
+      });
       break;
     }
     case "session_open_folder": {

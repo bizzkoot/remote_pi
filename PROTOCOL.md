@@ -228,6 +228,7 @@ Vocabulário curado de ações tipadas que o app mobile invoca sobre a sessão d
 | Set model | `model_set {provider, model_id}` | `ModelRegistry.find(...)` + `pi.setModel(model)` |
 | Set thinking | `thinking_set {level}` | `pi.setThinkingLevel(level)` |
 | List models | `list_models` | `ModelRegistry.getAvailable()` |
+| Shut down Mac (plan/74) | `host_shutdown` | `osascript … shut down` (ACK antes; `ctx.abort()` no turno em voo) |
 
 ### Wire — exemplos
 

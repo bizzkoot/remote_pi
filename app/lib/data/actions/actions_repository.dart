@@ -107,6 +107,9 @@ abstract class IActionsRepository extends Repository {
   /// Stop + unregister the daemon session running at [cwd].
   Future<void> closeSession(String cwd);
 
+  /// Plan/74 — power off the Mac running the paired Pi.
+  Future<void> shutdownHost();
+
   /// Snapshot of the active room's meta. Recomputed on every rooms
   /// snapshot and on every connection-status change.
   ActiveRoomMeta get activeRoomMeta;
@@ -332,6 +335,11 @@ class ActionsRepository extends Repository implements IActionsRepository {
   @override
   Future<void> closeSession(String cwd) async {
     await _dispatch<void>((id) => SessionClose(id: id, cwd: cwd));
+  }
+
+  @override
+  Future<void> shutdownHost() async {
+    await _dispatch<void>((id) => HostShutdown(id: id));
   }
 
   Future<T> _dispatch<T>(ClientMessage Function(String id) builder) async {
