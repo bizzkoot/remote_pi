@@ -117,6 +117,11 @@ class ConnectionManager extends Service {
   // but not in `_liveRoomIds` are "offline" (last-seen state).
   final Map<String, List<RoomInfo>> _roomsByPeer = <String, List<RoomInfo>>{};
   final Map<String, Set<String>> _liveRoomIds = <String, Set<String>>{};
+  /// User-set local rename overrides (long-press rename), keyed by
+  /// `peerKey[roomId]`. Kept separate from the wire `name` so a fresh
+  /// RoomAnnounced/RoomsSnapshot can refresh the live label without wiping
+  /// the user's rename.
+  final Map<String, Map<String, String>> _localNames = {};
   final _roomsController =
       StreamController<Map<String, List<RoomInfo>>>.broadcast();
   bool _roomsRestored = false;
@@ -665,6 +670,11 @@ class ConnectionManager extends Service {
     // the incoming payload actually changes our cached view.
     var presenceDirty = false;
     var roomsDirty = false;
+    // A `working` flip must reach listeners now: the debounce used to
+    // coalesce a quick true→false turn into a single `false` snapshot, so
+    // SyncService never saw the working confirmation and its stale-state
+    // fallback (plan/32) could never fire.
+    var workingChanged = false;
     switch (c) {
       case PeerOnline(:final peer):
         final key = toStandardB64(peer);
@@ -709,7 +719,7 @@ class ConnectionManager extends Service {
         // Preserve any localName the user already set for this room
         // (long-press rename) — only the live metadata comes from the
         // wire, the rename is local-only.
-        String? preservedName;
+        final localName = _localNames[key]?[roomId];
         // Plan/28 Wave D — also preserve a previously-learned thinking
         // level when the announce frame omits it. Relays that don't
         // flatten `meta.thinking` will keep `thinking == null` here;
@@ -722,13 +732,15 @@ class ConnectionManager extends Service {
         var preservedWorking = false;
         final existingIdx = list.indexWhere((r) => r.roomId == roomId);
         if (existingIdx >= 0) {
-          preservedName = list[existingIdx].name;
           preservedThinking = list[existingIdx].thinking;
           preservedWorking = list[existingIdx].working;
         }
         final next = RoomInfo(
           roomId: roomId,
-          name: preservedName ?? name,
+          // Wire name wins unless the user renamed the room locally — keeping
+          // the cached name blindly froze stale labels (e.g. `folder#2`) on
+          // the legacy room id forever.
+          name: localName ?? name,
           cwd: cwd,
           startedAt: startedAt,
           model: model,
@@ -799,6 +811,7 @@ class ConnectionManager extends Service {
             current.working == nextWorking) {
           break; // dedup: nothing actually changed
         }
+        if (current.working != nextWorking) workingChanged = true;
         list[idx] = current.copyWith(
           model: nextModel,
           thinking: nextThinking,
@@ -815,7 +828,7 @@ class ConnectionManager extends Service {
         final existing = _roomsByPeer[key] ?? <RoomInfo>[];
         final byId = {for (final r in existing) r.roomId: r};
         for (final r in rooms) {
-          final preservedName = byId[r.roomId]?.name ?? r.name;
+          final preservedName = _localNames[key]?[r.roomId] ?? r.name;
           final preservedModel = r.model ?? byId[r.roomId]?.model;
           // Plan/28 Wave D — same convention as model: keep the
           // previously-known thinking when the snapshot omits it.
@@ -856,7 +869,13 @@ class ConnectionManager extends Service {
         }
     }
     if (presenceDirty) _schedulePresenceEmit();
-    if (roomsDirty) _scheduleRoomsEmit();
+    if (roomsDirty) {
+      if (workingChanged) {
+        _emitRoomsNow();
+      } else {
+        _scheduleRoomsEmit();
+      }
+    }
   }
 
   /// Coalesce presence emits within `_emitDebounce`. Each call resets
@@ -874,11 +893,15 @@ class ConnectionManager extends Service {
   /// Same shape as [_schedulePresenceEmit] but for the rooms stream.
   void _scheduleRoomsEmit() {
     _roomsEmitTimer?.cancel();
-    _roomsEmitTimer = Timer(_emitDebounce, () {
-      _roomsEmitTimer = null;
-      if (_roomsController.isClosed) return;
-      _roomsController.add(_roomsSnapshot());
-    });
+    _roomsEmitTimer = Timer(_emitDebounce, _emitRoomsNow);
+  }
+
+  /// Emit the rooms snapshot immediately, cancelling any pending debounce.
+  void _emitRoomsNow() {
+    _roomsEmitTimer?.cancel();
+    _roomsEmitTimer = null;
+    if (_roomsController.isClosed) return;
+    _roomsController.add(_roomsSnapshot());
   }
 
   /// Value-equality helper for [PresenceState] — the sealed classes
@@ -994,6 +1017,12 @@ class ConnectionManager extends Service {
       final cached = await _storage.loadRooms(p.remoteEpk);
       if (cached.isEmpty) continue;
       final key = toStandardB64(p.remoteEpk);
+      final local = <String, String>{
+        for (final c in cached)
+          if (c.localName != null && c.localName!.isNotEmpty)
+            c.roomId: c.localName!,
+      };
+      if (local.isNotEmpty) _localNames[key] = local;
       _roomsByPeer[key] = cached
           .map(
             (c) => RoomInfo(
@@ -1065,6 +1094,11 @@ class ConnectionManager extends Service {
     list[idx] = old.copyWith(
       name: (name != null && name.isNotEmpty) ? name : old.name,
     );
+    if (name != null && name.isNotEmpty) {
+      (_localNames[key] ??= {})[roomId] = name;
+    } else {
+      _localNames[key]?.remove(roomId);
+    }
     // Persist with localName so it survives cold start.
     final cached = await _storage.loadRooms(epk);
     final updated = cached
@@ -1085,6 +1119,7 @@ class ConnectionManager extends Service {
       list.removeWhere((r) => r.roomId == roomId);
       if (list.isEmpty) _roomsByPeer.remove(key);
     }
+    _localNames[key]?.remove(roomId);
     final cached = await _storage.loadRooms(epk);
     final pruned = cached.where((c) => c.roomId != roomId).toList();
     await _storage.saveRooms(epk, pruned);

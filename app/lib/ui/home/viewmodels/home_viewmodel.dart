@@ -94,11 +94,17 @@ class HomeViewModel extends ViewModel<HomeState> {
     // Idle-but-offline (no retry scheduled / nothing in flight) → kick now
     // instead of waiting on the watchdog.
     _conn.ensureConnected();
+    // Keep the tab the user picked. A fresh HomeList defaults to the Online
+    // filter, so reloading after a storage notify (every room persist fires
+    // one) used to yank the user back to Online within a second.
+    final current = state;
+    final filter = current is HomeList ? current.filter : HomeFilter.online;
     emit(
       HomeList(
         peers: peers,
         statusByEpk: _conn.presenceSnapshot,
         roomsByPeer: _conn.roomsSnapshot,
+        filter: filter,
       ),
     );
   }

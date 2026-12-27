@@ -37,6 +37,7 @@ class _FakeStorage extends PairingStorage {
   @override
   Future<void> saveRooms(String epk, List<PersistedRoom> rooms) async {
     _rooms[epk] = rooms;
+    notifyListeners(); // real PairingStorage notifies on room persists
   }
 
   @override
@@ -447,5 +448,33 @@ void main() {
       await conn.disconnect();
       conn.dispose();
     });
+
+    test(
+      'selected filter survives a storage notification (room persist)',
+      () async {
+        final storage = _FakeStorage([_peerA]);
+        final prefs = Preferences(_FakeSecureStorage());
+        final conn = _conn(storage: storage);
+        final vm = HomeViewModel(storage, prefs, conn);
+        await Future<void>.delayed(Duration.zero);
+        expect(vm.state, isA<HomeList>());
+
+        vm.setFilter(HomeFilter.all);
+        expect((vm.state as HomeList).filter, HomeFilter.all);
+
+        // Every room persist notifies storage; Home reloads and must not
+        // snap the user back to the Online tab.
+        await storage.saveRooms('epk_A', const [
+          PersistedRoom(roomId: 'r1', name: 'work', startedAt: 1),
+        ]);
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        expect(vm.state, isA<HomeList>());
+        expect((vm.state as HomeList).filter, HomeFilter.all);
+
+        vm.dispose();
+        conn.dispose();
+      },
+    );
   });
 }

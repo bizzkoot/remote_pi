@@ -1638,6 +1638,56 @@ void _registerRoomsTests() {
         cm.dispose();
       },
     );
+
+    test(
+      'fresh announce refreshes stale cached wire name, user localName wins',
+      () async {
+        final ch = _ControllableChannel();
+        final cm = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: _FakeStorage([_fakePeer()]),
+          emitDebounce: Duration.zero,
+        );
+        await cm.connectTo(_fakePeer());
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        ch.pushControl(const RoomAnnounced(
+          peer: 'epk_test',
+          roomId: 'legacy',
+          name: 'kommuai#2',
+          cwd: '/x/kommuai',
+          startedAt: 1,
+        ));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        expect(cm.roomsFor('epk_test').single.name, 'kommuai#2');
+
+        // Agent registers fresh as the default name on the SAME room id — the
+        // stale cached `#2` label must be replaced, not preserved.
+        ch.pushControl(const RoomAnnounced(
+          peer: 'epk_test',
+          roomId: 'legacy',
+          name: 'kommuai',
+          cwd: '/x/kommuai',
+          startedAt: 2,
+        ));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        expect(cm.roomsFor('epk_test').single.name, 'kommuai');
+
+        // A user-set local rename still wins over wire updates.
+        await cm.setRoomLocalName('epk_test', 'legacy', 'My Agent');
+        ch.pushControl(const RoomAnnounced(
+          peer: 'epk_test',
+          roomId: 'legacy',
+          name: 'kommuai',
+          cwd: '/x/kommuai',
+          startedAt: 3,
+        ));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        expect(cm.roomsFor('epk_test').single.name, 'My Agent');
+
+        cm.dispose();
+      },
+    );
   });
 }
 
