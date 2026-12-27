@@ -1047,4 +1047,56 @@ void main() {
       },
     );
   });
+
+  test(
+    'openFolderSession throws StateError when no room is live',
+    () async {
+      final s = await setup();
+      await expectLater(
+        s.sync.openFolderSession('/tmp/x'),
+        throwsA(isA<StateError>()),
+      );
+      expect(s.ch.sent.whereType<SessionOpenFolder>(), isEmpty);
+      s.conn.dispose();
+      s.sync.dispose();
+    },
+  );
+
+  test(
+    'openFolderSession routes via a live room when the active room is offline',
+    () async {
+      final s = await setup();
+      s.ch.pushControl(
+        RoomAnnounced(peer: s.epk, roomId: 'live1', startedAt: 1),
+      );
+      await _settle();
+      s.conn.switchRoom('dead');
+      expect(s.conn.activeRoomId, 'dead');
+
+      final fut = s.sync.openFolderSession('/tmp/x');
+      await _settle();
+      final sent = s.ch.sent.whereType<SessionOpenFolder>().single;
+      expect(s.conn.activeRoomId, 'live1',
+          reason: 'request temporarily routed via the live room');
+
+      // Unrelated traffic from the live room must not bleed through.
+      s.ch.push(UserInput(id: 'u_bleed', text: 'noise'));
+      await _settle();
+
+      s.ch.push(
+        ActionOk(
+          inReplyTo: sent.id,
+          action: ActionName.sessionOpenFolder,
+          rawAction: 'session_open_folder',
+        ),
+      );
+      await fut;
+      expect(s.conn.activeRoomId, 'dead',
+          reason: 'selection restored after the action');
+      expect(messages(s.epk).any((r) => r.id == 'u_bleed'), isFalse);
+
+      s.conn.dispose();
+      s.sync.dispose();
+    },
+  );
 }

@@ -241,8 +241,10 @@ class HomeViewModel extends ViewModel<HomeState> {
     }
     try {
       await sync.openFolderSession(cwd);
-    } on StateError {
-      throw const ActionFailure('Not connected to the relay');
+    } on StateError catch (e) {
+      throw ActionFailure(e.message);
+    } on TimeoutException {
+      throw const ActionFailure('Host did not answer');
     }
   }
 

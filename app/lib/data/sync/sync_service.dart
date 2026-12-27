@@ -98,6 +98,12 @@ class SyncService extends Service {
   final Map<String, Timer> _pendingSendTimers = {};
   final Map<String, Completer<dynamic>> _pendingFolderActions = {};
 
+  /// True while a folder action is temporarily routed through a live room
+  /// that is NOT the active chat room. Non-reply frames arriving on that
+  /// room's channel window are dropped so they can't bleed into the active
+  /// session's box.
+  bool _folderActionOverride = false;
+
   SyncService(
     this._conn,
     this._boxes, {
@@ -426,18 +432,18 @@ class SyncService extends Service {
   }) async {
     final ch = _conn.channel;
     if (ch == null) {
-      throw StateError('offline');
+      throw StateError('Not connected to the relay');
     }
     final id = _newId();
     final completer = Completer<dynamic>();
     _pendingFolderActions[id] = completer;
-    try {
-      await ch.send(FoldersList(id: id, path: path));
-      final result = await completer.future.timeout(timeout);
-      return result as FoldersListResult;
-    } finally {
-      _pendingFolderActions.remove(id);
-    }
+    final result = await _folderAction(
+      id,
+      completer,
+      () => ch.send(FoldersList(id: id, path: path)),
+      timeout,
+    );
+    return result as FoldersListResult;
   }
 
   /// Ask the host Pi to open a new session in [cwd].
@@ -448,16 +454,49 @@ class SyncService extends Service {
   }) async {
     final ch = _conn.channel;
     if (ch == null) {
-      throw StateError('offline');
+      throw StateError('Not connected to the relay');
     }
     final id = _newId();
     final completer = Completer<dynamic>();
     _pendingFolderActions[id] = completer;
+    await _folderAction(
+      id,
+      completer,
+      () => ch.send(SessionOpenFolder(id: id, cwd: cwd, name: name)),
+      timeout,
+    );
+  }
+
+  /// Send a folder action on a room that is actually live. When the selected
+  /// room is offline (e.g. the terminal icon on a dead tile), the relay drops
+  /// the frame and we'd sit on the timeout; temporarily point the transport at
+  /// a live room of the same peer and restore the selection afterwards.
+  Future<dynamic> _folderAction(
+    String id,
+    Completer<dynamic> completer,
+    Future<void> Function() send,
+    Duration timeout,
+  ) async {
+    final room = _conn.requestRoomId;
+    if (room == null) {
+      _pendingFolderActions.remove(id);
+      throw StateError('No live session on the host');
+    }
+    final prevRoom = _conn.activeRoomId;
+    final switched = room != prevRoom;
+    if (switched) {
+      _folderActionOverride = true;
+      _conn.switchRoom(room);
+    }
     try {
-      await ch.send(SessionOpenFolder(id: id, cwd: cwd, name: name));
-      await completer.future.timeout(timeout);
+      await send();
+      return await completer.future.timeout(timeout);
     } finally {
       _pendingFolderActions.remove(id);
+      if (switched) {
+        _folderActionOverride = false;
+        _conn.switchRoom(prevRoom);
+      }
     }
   }
 
@@ -533,6 +572,11 @@ class SyncService extends Service {
     // (`_activeEpk == null`, cold boot before `activate`) must still flow, and
     // direct test calls without an origin aren't gated.
     if (originEpk != null && _activeEpk != null && originEpk != _activeEpk) {
+      return;
+    }
+    // While a folder action is routed via another room, only its reply is
+    // relevant — drop anything else from that room's channel window.
+    if (_folderActionOverride && !_isFolderActionReply(msg)) {
       return;
     }
     switch (msg) {
@@ -769,6 +813,15 @@ class SyncService extends Service {
         if (c != null && !c.isCompleted) c.complete(msg);
     }
   }
+
+  bool _isFolderActionReply(ServerMessage msg) => switch (msg) {
+    ActionOk(:final inReplyTo) => _pendingFolderActions.containsKey(inReplyTo),
+    ActionError(:final inReplyTo) =>
+      _pendingFolderActions.containsKey(inReplyTo),
+    FoldersListResult(:final inReplyTo) =>
+      _pendingFolderActions.containsKey(inReplyTo),
+    _ => false,
+  };
 
   /// Plan/32 — persist a compaction as a system row so it renders a system
   /// bubble in the chat and survives a re-sync. Keyed by `ts` when present so

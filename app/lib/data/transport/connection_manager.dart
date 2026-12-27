@@ -232,6 +232,18 @@ class ConnectionManager extends Service {
   /// Active destination room (the Pi-side room id). 'main' = default.
   String get activeRoomId => _activeRoomId;
 
+  /// Room id that peer-scoped requests (folder browse, open session) must
+  /// travel on: the active room when it's live, else any live room of the
+  /// active peer. Null when the relay is down or the peer has no live room
+  /// — sending on an offline room's id is silently dropped by the relay.
+  String? get requestRoomId {
+    final epk = _activePeer?.remoteEpk;
+    if (epk == null || _status is! StatusOnline) return null;
+    final live = _liveRoomIds[toStandardB64(epk)];
+    if (live == null || live.isEmpty) return null;
+    return live.contains(_activeRoomId) ? _activeRoomId : live.first;
+  }
+
   /// Switch the destination room WITHOUT closing the current WS. The
   /// outer envelope's `room` field on subsequent sends will carry this
   /// value. Use when the user taps a different Pi cwd on Home.
@@ -730,8 +742,17 @@ class ConnectionManager extends Service {
             working: r.working,
           );
         }
-        final newList = byId.values.toList();
         final newLive = rooms.map((r) => r.roomId).toSet();
+        // Prune stale cached rooms: a non-empty snapshot is the relay's
+        // complete live room list for this peer, so cached rooms missing
+        // from it are leftovers from dead sessions (e.g. `folder#2` from an
+        // old Pi run). Skip on an empty snapshot — that usually means the
+        // Mac's Pi hasn't reconnected yet, and wiping the cache there would
+        // lose every offline tile.
+        if (rooms.isNotEmpty) {
+          byId.removeWhere((id, _) => !newLive.contains(id));
+        }
+        final newList = byId.values.toList();
         final liveChanged = !_setEquals(
           newLive,
           _liveRoomIds[key] ?? const <String>{},

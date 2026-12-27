@@ -1163,15 +1163,22 @@ void _registerRoomsTests() {
           RoomInfo(roomId: 'rB', startedAt: 4000, cwd: '/b'),
         ]));
         await Future<void>.delayed(const Duration(milliseconds: 5));
-        // Plan-17 follow-up: snapshots MERGE with cached rooms (so a
-        // room going offline keeps its tile). r1 is still in cache
-        // (offline), rA and rB are now live → total 3.
-        expect(cm.roomsFor('epkA'), hasLength(3));
-        expect(cm.isRoomLive('epkA', 'r1'), isFalse);
+        // A non-empty snapshot is the relay's complete live list: cached
+        // rooms missing from it (r1, dead session) are pruned. rA and rB
+        // are live → total 2.
+        expect(cm.roomsFor('epkA'), hasLength(2));
+        expect(cm.roomsFor('epkA').any((r) => r.roomId == 'r1'), isFalse);
         expect(cm.isRoomLive('epkA', 'rA'), isTrue);
         expect(cm.isRoomLive('epkA', 'rB'), isTrue);
 
-        await sub.cancel();
+        // An EMPTY snapshot must not wipe the cache (the Mac's Pi may not
+        // have reconnected yet): both live rooms stay cached, marked offline.
+        ch.pushControl(const RoomsSnapshot(peer: 'epkA', rooms: []));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        expect(cm.roomsFor('epkA'), hasLength(2));
+        expect(cm.isRoomLive('epkA', 'rA'), isFalse);
+
+        sub.cancel();
         cm.dispose();
       },
     );
@@ -1318,6 +1325,38 @@ void _registerRoomsTests() {
 
         expect(cm.activeRoomId, 'remote');
         expect(ch.activeRoom, 'remote');
+
+        cm.dispose();
+      },
+    );
+
+    test(
+      'requestRoomId prefers the active room when live, else any live room, '
+      'else null',
+      () async {
+        final ch = _ControllableChannel();
+        final cm = ConnectionManager(
+          factory: (_, _) async => ch,
+          storage: _FakeStorage([]),
+          emitDebounce: Duration.zero,
+        );
+        await cm.connectTo(_fakePeer());
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+
+        // No live room yet.
+        expect(cm.requestRoomId, isNull);
+
+        ch.pushControl(const RoomAnnounced(
+          peer: 'epk_test',
+          roomId: 'live1',
+          startedAt: 1,
+        ));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        // Active room ('main') isn't live → falls back to the live one.
+        expect(cm.requestRoomId, 'live1');
+
+        cm.switchRoom('live1');
+        expect(cm.requestRoomId, 'live1');
 
         cm.dispose();
       },
