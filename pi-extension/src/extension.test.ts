@@ -4828,6 +4828,92 @@ describe("same-folder same-name → #N suffix (no refusal)", () => {
   });
 });
 
+describe("session_close with room_id (app delete session)", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    _knownPeers.length = 0;
+    _consumeCalls.length = 0;
+    _tokenStatus = "ok";
+    relayRef.current = null;
+    relayInstances.length = 0;
+    _defaultConnectImpl = async () => undefined;
+    _setDisposedForTest(false);
+    _resetCwdLockForTest();
+    const stop = captureHandler("remote-pi stop");
+    await stop("", makeMockCtx());
+  });
+
+  test("non-daemon room is an action_ok no-op on the host", async () => {
+    const home = mkdtempSync("/tmp/rp-close-");
+    const prevHome = process.env["REMOTE_PI_HOME"];
+    process.env["REMOTE_PI_HOME"] = home;
+    try {
+      await _pairForTest("peer-close-1");
+      const sendsBefore = relayRef.current!.send.mock.calls.length;
+      routeClientMessage(
+        { type: "session_close", id: "req-close-1", cwd: "/tmp/not-a-daemon", room_id: "abc" },
+        { abort: () => undefined },
+      );
+      await vi.waitFor(() => {
+        const sent = relayRef.current!.send.mock.calls.slice(sendsBefore).map((c) => decodeSentCt(c[0] as string));
+        expect(sent.some((d) => d.inner.type === "action_ok" && d.inner.in_reply_to === "req-close-1")).toBe(true);
+      });
+    } finally {
+      if (prevHome === undefined) delete process.env["REMOTE_PI_HOME"];
+      else process.env["REMOTE_PI_HOME"] = prevHome;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("matching daemon room unregisters the daemon via the supervisor", async () => {
+    const home = mkdtempSync("/tmp/rp-close-");
+    const prevHome = process.env["REMOTE_PI_HOME"];
+    process.env["REMOTE_PI_HOME"] = home;
+    const cwd = "/tmp/rp-close-daemon-cwd";
+    mkdirSync(join(home, ".pi", "remote"), { recursive: true });
+    writeFileSync(
+      join(home, ".pi", "remote", "daemons.json"),
+      JSON.stringify({ daemons: [{ cwd, name: "proj" }] }),
+    );
+    const { roomIdFor } = await import("./rooms.js");
+    const roomId = roomIdFor(cwd, "proj");
+    const supervisor = await import("./daemon/supervisor.js");
+    const sockPath = supervisor.getSupervisorSockPath();
+    const ops: Array<{ op?: string; id?: string }> = [];
+    const server = createServer((sock) => {
+      let buf = "";
+      sock.setEncoding("utf8");
+      sock.on("data", (chunk: string) => {
+        buf += chunk;
+        const nl = buf.indexOf("\n");
+        if (nl < 0) return;
+        const req = JSON.parse(buf.slice(0, nl)) as { op?: string; id?: string };
+        ops.push(req);
+        sock.end(JSON.stringify({ ok: true, data: { id: req.id, removed: true } }) + "\n");
+      });
+    });
+    await new Promise<void>((res) => server.listen(sockPath, res));
+    try {
+      await _pairForTest("peer-close-2");
+      const sendsBefore = relayRef.current!.send.mock.calls.length;
+      routeClientMessage(
+        { type: "session_close", id: "req-close-2", cwd, room_id: roomId },
+        { abort: () => undefined },
+      );
+      await vi.waitFor(() => {
+        expect(ops.some((o) => o.op === "unregister")).toBe(true);
+        const sent = relayRef.current!.send.mock.calls.slice(sendsBefore).map((c) => decodeSentCt(c[0] as string));
+        expect(sent.some((d) => d.inner.type === "action_ok" && d.inner.in_reply_to === "req-close-2")).toBe(true);
+      });
+    } finally {
+      await new Promise<void>((res) => server.close(() => res()));
+      if (prevHome === undefined) delete process.env["REMOTE_PI_HOME"];
+      else process.env["REMOTE_PI_HOME"] = prevHome;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
 // ── print/-p mode never auto-starts the relay (issue #44) ────────────────────
 describe("session_start auto-init skips relay in print/-p mode (#44)", () => {
   const savedArgv = process.argv;

@@ -211,11 +211,12 @@ export type ClientMessage =
   // Remote folder browsing & opening a new daemon session in an allowed root.
   | { type: "folders_list"; id: string; path?: string }
   | { type: "session_open_folder"; id: string; cwd: string; name?: string }
-  | { type: "session_close"; id: string; cwd: string }
+  | { type: "session_close"; id: string; cwd: string; room_id?: string }
   // Plan/74 — power off the Mac that runs the extension.
   | { type: "host_shutdown"; id: string }
   // Slash-command discovery + explicit invocation from the app picker.
   | { type: "list_commands"; id: string }
+  | { type: "list_sessions"; id: string }
   | { type: "command_invoke"; id: string; text: string };
 
 /**
@@ -375,6 +376,11 @@ export type ServerMessage =
     }
   // Slash-command discovery result.
   | {
+      type: "sessions_list";
+      in_reply_to: string;
+      sessions: Array<{ path: string; title: string; updated_at: number }>;
+    }
+  | {
       type: "commands_list";
       in_reply_to: string;
       commands: WireCommand[];
@@ -455,6 +461,8 @@ export interface WireModel {
   reasoning: boolean;
   /** Context window in tokens, for display in the picker subtitle. */
   context_window: number;
+  cost_input?: number;
+  cost_output?: number;
   /** Plan/30: true when the model accepts image input (SDK `Model.input`
    *  includes `"image"`). The app uses it to enable/disable the attach
    *  button — a text-only model greys out image attachments. */

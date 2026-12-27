@@ -107,7 +107,7 @@ import {
   listSubdirectories,
   removeAllowedRoot,
 } from "./folders/allowlist.js";
-import { addDaemon, listDaemons, removeDaemon } from "./daemon/registry.js";
+import { addDaemon, addDaemonInstance, listDaemons, removeDaemon } from "./daemon/registry.js";
 import { callSupervisor, supervisorOnline, SupervisorOfflineError } from "./daemon/client.js";
 import type { ControlRequest, DaemonInfo } from "./daemon/control_protocol.js";
 import { EXIT_DAEMON_FRESH_SESSION } from "./daemon/rpc_child.js";
@@ -123,10 +123,10 @@ import { runSetupWizard, type WizardUI } from "./session/setup_wizard.js";
 import { updateFooter, type FooterState } from "./ui/footer.js";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chmodSync, mkdtempSync, mkdirSync, copyFileSync, existsSync, unlinkSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, copyFileSync, existsSync, readdirSync, statSync, unlinkSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { spawnSync } from "node:child_process";
-import { hostname, tmpdir } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 import {
   kDefaultRelayUrl,
   resolveRelayUrl,
@@ -3006,7 +3006,7 @@ async function _cmdRootInner(
   // would report "running" while the mesh had duplicate peers for one repo.
   if (_cwdLock === null) {
     const isDaemon = process.env["REMOTE_PI_DAEMON"] === "1";
-    const maxAttempts = isDaemon ? 1 : 1000;
+    const maxAttempts = 1000;
     for (let n = 1; n <= maxAttempts; n++) {
       const candidate = n === 1 ? requestedName : `${requestedName}#${n}`;
       const result = await acquireCwdLock(cwd, candidate);
@@ -5084,6 +5084,43 @@ export function _routeClientMessageFrom(
       });
       break;
     }
+    case "list_sessions": {
+      const sessions: Array<{ path: string; title: string; updated_at: number }> = [];
+      const cwd = (_lastEventCtx as { cwd?: string } | null)?.cwd || process.cwd();
+      const candidates = [
+        join(cwd, ".pi", "sessions"),
+        join(homedir(), ".pi", "agent", "sessions"),
+      ];
+      for (const dir of candidates) {
+        if (!existsSync(dir)) continue;
+        try {
+          for (const name of readdirSync(dir)) {
+            if (!name.endsWith(".jsonl")) continue;
+            const fullPath = join(dir, name);
+            try {
+              const st = statSync(fullPath);
+              if (!st.isFile()) continue;
+              sessions.push({
+                path: fullPath,
+                title: name.replace(/\.jsonl$/, ""),
+                updated_at: Math.round(st.mtimeMs),
+              });
+            } catch {
+              // skip unreadable entry
+            }
+          }
+        } catch {
+          // skip unreadable dir
+        }
+      }
+      sessions.sort((a, b) => b.updated_at - a.updated_at);
+      sender.send({
+        type: "sessions_list",
+        in_reply_to: msg.id,
+        sessions: sessions.slice(0, 50),
+      });
+      break;
+    }
     case "folders_list": {
       try {
         const result = listSubdirectories(msg.path, getAllowedRoots());
@@ -5106,7 +5143,26 @@ export function _routeClientMessageFrom(
     case "session_close": {
       void (async () => {
         try {
-          const entry = listDaemons().find((d) => d.cwd === msg.cwd);
+          const forCwd = listDaemons().filter((d) => d.cwd === msg.cwd);
+          // App "delete session" passes room_id: only unregister the daemon
+          // that actually owns that room (a folder can host several daemon
+          // instances with distinct #N names). A stale non-daemon room is a
+          // no-op on the host.
+          let entry: { id: string; cwd: string; name: string } | undefined =
+            forCwd[0];
+          if (msg.room_id !== undefined) {
+            entry = forCwd.find(
+              (d) => roomIdFor(d.cwd, d.name) === msg.room_id,
+            );
+            if (!entry) {
+              sender.send({
+                type: "action_ok",
+                in_reply_to: msg.id,
+                action: "session_close",
+              });
+              return;
+            }
+          }
           if (!entry) {
             throw new Error(
               "This session is not a daemon managed by pi-supervisord on this Mac",
@@ -5166,10 +5222,7 @@ export function _routeClientMessageFrom(
       void (async () => {
         try {
           const resolvedCwd = assertAllowedPath(msg.cwd, getAllowedRoots());
-          const existing = listDaemons().find((d) => d.cwd === resolvedCwd);
-          const id = existing
-            ? existing.id
-            : addDaemon(resolvedCwd, msg.name).id;
+          const { id } = addDaemonInstance(resolvedCwd, msg.name);
           await callSupervisor({ op: "start", id });
           sender.send({
             type: "action_ok",

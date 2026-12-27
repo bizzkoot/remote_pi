@@ -41,6 +41,7 @@ export interface SdkModelLike {
   provider: string;
   reasoning: boolean;
   contextWindow: number;
+  cost?: { input?: number; output?: number };
   /** Plan/30: accepted input modalities. The SDK's `Model.input` is
    *  `("text" | "image")[]`; we read `includes("image")` for the `vision`
    *  flag. Optional here so tests can omit it (treated as text-only). */
@@ -121,6 +122,8 @@ export function wireFromModel(model: Model<any>): WireModel {
     provider: model.provider,
     reasoning: model.reasoning,
     context_window: model.contextWindow,
+    ...(typeof model.cost?.input === "number" ? { cost_input: model.cost.input } : {}),
+    ...(typeof model.cost?.output === "number" ? { cost_output: model.cost.output } : {}),
     // Plan/30: vision = model accepts image input. `Model.input` is
     // `("text" | "image")[]` at runtime (confirmed against pi-ai). `?.` guards
     // a fake/partial model in tests → treated as text-only.

@@ -28,6 +28,9 @@ function registryPathInternal(): string {
 }
 
 export interface DaemonEntry {
+  /** Optional explicit daemon id (for multiple daemons sharing the same cwd).
+   *  Legacy entries omit this and derive the id via `daemonIdForCwd(cwd)`. */
+  id?: string;
   /** Absolute realpath of the cwd this daemon manages. */
   cwd: string;
   /**
@@ -78,8 +81,10 @@ export function loadRegistry(): DaemonRegistry {
       if (!item || typeof item !== "object") continue;
       const cwd = (item as { cwd?: unknown }).cwd;
       if (typeof cwd === "string" && cwd.length > 0) {
+        const rawId = (item as { id?: unknown }).id;
         const rawName = (item as { name?: unknown }).name;
         const entry: DaemonEntry = { cwd };
+        if (typeof rawId === "string" && rawId.length > 0) entry.id = rawId;
         if (typeof rawName === "string" && rawName.length > 0) entry.name = rawName;
         daemons.push(entry);
       }
@@ -115,24 +120,53 @@ export function addDaemon(rawCwd: string, name?: string): { id: string; cwd: str
 }
 
 /**
- * Removes the daemon entry whose derived id matches `id`. Returns the
+ * Registers a new daemon instance even if another daemon already exists for
+ * the same cwd. Reuses the folder name for the first instance and appends
+ * `#2`, `#3`, ... for additional instances.
+ */
+export function addDaemonInstance(
+  rawCwd: string,
+  name?: string,
+): { id: string; cwd: string; name: string } {
+  const cwd = normalizeCwd(rawCwd);
+  const reg = loadRegistry();
+  const baseName = name?.trim() || defaultAgentName(cwd);
+  const sameCwd = reg.daemons.filter((d) => d.cwd === cwd);
+  if (sameCwd.length === 0) {
+    const id = daemonIdForCwd(cwd);
+    reg.daemons.push({ id, cwd, name: baseName });
+    saveRegistry(reg);
+    return { id, cwd, name: baseName };
+  }
+  const usedNames = new Set(reg.daemons.map((d) => d.name ?? defaultAgentName(d.cwd)));
+  let n = 2;
+  while (usedNames.has(`${baseName}#${n}`)) n += 1;
+  const resolvedName = `${baseName}#${n}`;
+  const id = `${daemonIdForCwd(cwd)}-${n}`;
+  reg.daemons.push({ id, cwd, name: resolvedName });
+  saveRegistry(reg);
+  return { id, cwd, name: resolvedName };
+}
+
+/**
+ * Removes the daemon entry whose id matches `id`. Returns the
  * removed cwd (if any). Does NOT touch the cwd's local config — `create`
  * the same cwd later restores the registration idempotently.
  */
 export function removeDaemon(id: string): { removed: boolean; cwd?: string } {
   const reg = loadRegistry();
-  const idx = reg.daemons.findIndex((d) => daemonIdForCwd(d.cwd) === id);
+  const idx = reg.daemons.findIndex((d) => (d.id ?? daemonIdForCwd(d.cwd)) === id);
   if (idx === -1) return { removed: false };
   const [removed] = reg.daemons.splice(idx, 1);
   saveRegistry(reg);
   return { removed: true, cwd: removed!.cwd };
 }
 
-/** Snapshot of all registered daemons with derived ids. Order matches the
+/** Snapshot of all registered daemons with ids. Order matches the
  *  file's insertion order — first-registered first. */
 export function listDaemons(): Array<{ id: string; cwd: string; name: string }> {
   return loadRegistry().daemons.map((d) => ({
-    id: daemonIdForCwd(d.cwd),
+    id: d.id ?? daemonIdForCwd(d.cwd),
     cwd: d.cwd,
     // Legacy entries (cwd only) fall back to the folder-derived name so a
     // daemon is never nameless. New entries already carry an explicit name.
