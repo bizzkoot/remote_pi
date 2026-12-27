@@ -187,6 +187,9 @@ class RoomInfo {
   /// segmented control.
   final ThinkingLevel? thinking;
 
+  /// Optional context-window usage percentage (0–100) published by the host.
+  final int? contextPercent;
+
   /// Plan/32 — `true` when the room currently has an in-flight agent
   /// turn. The relay broadcasts `meta.working` for EVERY subscribed room
   /// (like presence), so Home can light the blue "working" dot on any
@@ -201,6 +204,7 @@ class RoomInfo {
     this.cwd,
     this.model,
     this.thinking,
+    this.contextPercent,
     this.working = false,
   });
 
@@ -215,6 +219,7 @@ class RoomInfo {
       thinking: rawThinking != null
           ? ThinkingLevel.fromWire(rawThinking)
           : null,
+      contextPercent: (j['context_percent'] as num?)?.round(),
       working: (j['working'] as bool?) ?? false,
     );
   }
@@ -226,6 +231,7 @@ class RoomInfo {
     'started_at': startedAt,
     'model': model,
     if (thinking != null) 'thinking': thinking!.wire,
+    if (contextPercent != null) 'context_percent': contextPercent,
     'working': working,
   };
 
@@ -235,6 +241,7 @@ class RoomInfo {
     int? startedAt,
     Object? model = _kRoomInfoUnset,
     Object? thinking = _kRoomInfoUnset,
+    Object? contextPercent = _kRoomInfoUnset,
     bool? working,
   }) => RoomInfo(
     roomId: roomId,
@@ -245,6 +252,9 @@ class RoomInfo {
     thinking: identical(thinking, _kRoomInfoUnset)
         ? this.thinking
         : thinking as ThinkingLevel?,
+    contextPercent: identical(contextPercent, _kRoomInfoUnset)
+        ? this.contextPercent
+        : contextPercent as int?,
     working: working ?? this.working,
   );
 
@@ -279,6 +289,9 @@ class RoomAnnounced extends ControlInbound {
   /// `thinking` depending on whether the relay flattens metadata.
   final ThinkingLevel? thinking;
 
+  /// Optional context-window usage percentage (0–100) published by the host.
+  final int? contextPercent;
+
   /// Plan/32 — in-flight agent turn at announce time. `null` when the
   /// frame omitted it (legacy relay); the ConnectionManager then keeps
   /// any previously-known value instead of forcing `false`.
@@ -291,6 +304,7 @@ class RoomAnnounced extends ControlInbound {
     this.cwd,
     this.model,
     this.thinking,
+    this.contextPercent,
     this.working,
   });
 }
@@ -327,6 +341,9 @@ class RoomMetaUpdated extends ControlInbound {
   /// for only one of them doesn't clobber the other on the cache side.
   final ThinkingLevel? thinking;
 
+  /// Optional context-window usage percentage (0–100) published by the host.
+  final int? contextPercent;
+
   /// Plan/28 Wave D — `true` when the `meta` envelope carried a `model`
   /// key (even if value is null). Lets the ConnectionManager handler
   /// distinguish "model was not part of this update" from "model was
@@ -352,6 +369,7 @@ class RoomMetaUpdated extends ControlInbound {
     required this.roomId,
     this.model,
     this.thinking,
+    this.contextPercent,
     this.working,
     this.hasModel = true,
     this.hasThinking = true,

@@ -316,6 +316,7 @@ class ChatPage extends StatelessWidget {
     final meta = injector.get<IActionsRepository>().activeRoomMeta;
     final model = (meta.model?.isNotEmpty ?? false) ? meta.model : room?.model;
     final thinking = meta.thinking?.name;
+    final contextPercent = meta.contextPercent;
     final paired = peer.pairedAt.contains('T')
         ? peer.pairedAt.split('T').first
         : peer.pairedAt;
@@ -346,7 +347,10 @@ class ChatPage extends StatelessWidget {
               _InfoRow(label: 'Owner', value: owner),
               _InfoRow(label: 'Model', value: (model != null && model.isNotEmpty) ? model : '—'),
               _InfoRow(label: 'Thinking', value: (thinking != null && thinking.isNotEmpty) ? thinking : '—'),
-              const _InfoRow(label: 'Context', value: '—'),
+              _InfoRow(
+                label: 'Context',
+                value: contextPercent != null ? '$contextPercent%' : '—',
+              ),
               _InfoRow(label: 'Room', value: room?.roomId ?? '—'),
               _InfoRow(label: 'Paired', value: paired),
             ],

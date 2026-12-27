@@ -61,11 +61,14 @@ class ActiveRoomMeta {
   /// surface so the app stack lights up the moment the relay catches
   /// up, no further app changes required.
   final ThinkingLevel? thinking;
+  /// Current context-window usage percentage (0–100), if published by host.
+  final int? contextPercent;
   const ActiveRoomMeta({
     this.peerEpk,
     this.roomId = 'main',
     this.model,
     this.thinking,
+    this.contextPercent,
   });
 
   @override
@@ -74,10 +77,12 @@ class ActiveRoomMeta {
       other.peerEpk == peerEpk &&
       other.roomId == roomId &&
       other.model == model &&
-      other.thinking == thinking;
+      other.thinking == thinking &&
+      other.contextPercent == contextPercent;
 
   @override
-  int get hashCode => Object.hash(peerEpk, roomId, model, thinking);
+  int get hashCode =>
+      Object.hash(peerEpk, roomId, model, thinking, contextPercent);
 }
 
 /// Typed failure thrown by [ActionsRepository] when an action cannot
@@ -252,6 +257,7 @@ class ActionsRepository extends Repository implements IActionsRepository {
       roomId: roomId,
       model: active?.model,
       thinking: active?.thinking,
+      contextPercent: active?.contextPercent,
     );
 
     // Plan/28 Wave D — detect external model changes. The local
