@@ -20,6 +20,26 @@ This repository is a customized fork of [`jacobaraujo7/remote_pi`](https://githu
 
 Compared to upstream, this fork does **not** point users to prebuilt store apps, published npm packages, or hosted relay servers. Instead, you install the extension directly from this repository, build the Android APK yourself, and run your own relay (see [`relay/README.md`](./relay/README.md)).
 
+### Maintained scope: 3 packages only
+
+This fork is maintained for **three components**, and only these three:
+
+| Component | What we maintain |
+|---|---|
+| [`app/`](./app) | Android mobile client (self-built `arm64-v8a` APK) |
+| [`pi-extension/`](./pi-extension) | The Pi extension (`/remote-pi`), including `pi-supervisord` |
+| [`relay/`](./relay) | Self-hosted WebSocket relay |
+
+Everything else in the tree is inherited from upstream and **is not maintained here**.
+
+**Target platforms: macOS host + Android phone.** The host-side features are built and tested on macOS (launchd service, `/sbin/shutdown` power control, Tailscale interface detection) and the phone client is built as an **`arm64-v8a` Android APK**. Other hosts (Windows/Linux) and the iOS build come from upstream and are untested here — they may work, but nothing in this fork is verified against them.
+
+### Do not use `cockpit/`
+
+Upstream develops a separate Flutter **desktop** client in [`cockpit/`](./cockpit) (plus `cockpit-server`, its own Rust CLI, and Flutter packages). It is **not maintained by this fork and not recommended for use**: it expects upstream's protocol, while this fork has changed the protocol in `pi-extension/` and `relay/` to fit our own needs (e.g. `context_percent` in room metadata, fork-only slash routing, the supervisor control room, allow-root folder browsing, host power actions). Pointing a cockpit build at this fork's extension/relay is unsupported and will misbehave or simply not connect.
+
+If you want cockpit, use upstream [`jacobaraujo7/remote_pi`](https://github.com/jacobaraujo7/remote_pi) — their `app/`, `pi-extension/` and `relay/` are untouched by our changes, and our fork's changes never touch `cockpit/`, so the two stay merge-clean in both directions.
+
 ### What's New in This Fork
 
 - **Project cards & multi-daemon session management**
@@ -44,6 +64,14 @@ Compared to upstream, this fork does **not** point users to prebuilt store apps,
   - Host automatically prunes stale files in `.pi/files` every hour.
 - **Host power control**
   - Optional **Shut down Mac** action in app settings, configured so macOS does not reopen apps after an app-triggered shutdown.
+  - **One-time setup on the Mac** (the daemon has no GUI, so it cannot show an Automation prompt):
+
+    ```bash
+    echo "$USER ALL=(root) NOPASSWD: /sbin/shutdown" | sudo tee /etc/sudoers.d/remote-pi
+    sudo chmod 440 /etc/sudoers.d/remote-pi
+    ```
+
+    Without this the app shows an `action_error` explaining the same command instead of silently doing nothing.
 - **Off-LAN access over Tailscale**
   - Keep using your self-hosted relay from cellular (or any network) by adding the Mac's Tailscale URL as a **fallback relay** — no extra server on the Mac and no manual switching between Wi-Fi and mobile data. See [Connect from outside your home network](#connect-from-outside-your-home-network-tailscale).
 
@@ -58,6 +86,16 @@ Compared to upstream, this fork does **not** point users to prebuilt store apps,
 ---
 
 ## Install the Pi Extension (from this fork)
+
+### New install: full order
+
+1. Start the relay — the extension and app both need it. Build it from this fork, see [Relay (Self-Hosted)](#relay-self-hosted).
+2. Install the Pi extension below and run `/remote-pi setup`.
+3. Inside Pi, run `/remote-pi install` to set up `pi-supervisord` — required for folder sessions, multi-daemon, and **Close/Delete** from the phone.
+4. `/remote-pi allow-root /path/to/your/projects` so the phone can browse folders.
+5. (macOS, optional) add the sudoers line for **Shut down Mac** — see [Host power control](#whats-new-in-this-fork).
+6. (Optional) Tailscale fallback relay — see [Connect from outside your home network](#connect-from-outside-your-home-network-tailscale).
+7. Build and install the `arm64-v8a` APK, then pair with the QR code from `/remote-pi pair`.
 
 ### Prerequisites
 
@@ -211,17 +249,30 @@ Remote Pi routes messages between the mobile app and the Pi extension over WebSo
 
 Because the relay operator can see message contents in transit and controls routing, **run your own relay** — especially for private or sensitive work. Full setup instructions and security details live in **[`relay/README.md`](./relay/README.md)**.
 
+> **Build the relay from this fork, not the upstream image.**
+> This fork changed the relay to carry `context_percent` in room metadata (`relay/src/rooms.rs`, `handlers/peer.rs`, `peers/registry.rs`). The upstream `jacobmoura7/remote-pi-relay` image predates that, so the session-info context-window row silently stops appearing.
+
+```bash
+# from the repository root
+docker build -t remote-pi-relay ./relay
+docker run -d --name remote-pi-relay -p 3000:3000 \
+  -v remote-pi-data:/data --restart unless-stopped remote-pi-relay
+```
+
+Bare metal instead of Docker: `cd relay && cargo build --release` and run `target/release/relay`.
+
 ---
 
 ## What's in this repo
 
-| Package | Stack | Role |
-|---|---|---|
-| [`app/`](./app) | Flutter (Android / iOS) | Mobile client |
-| [`pi-extension/`](./pi-extension) | Node + TypeScript | Pi extension exposing `/remote-pi` |
-| [`relay/`](./relay) | Rust + Tokio | WebSocket routing + signed mesh membership storage |
-| [`site/`](./site) | NextJS | Landing page + legal pages |
-| [`scripts/`](./scripts) | Shell | Helper scripts (e.g. Docker APK builds) |
+| Package | Stack | Role | Maintained here |
+|---|---|---|---|
+| [`app/`](./app) | Flutter (Android / iOS) | Mobile client | ✅ yes |
+| [`pi-extension/`](./pi-extension) | Node + TypeScript | Pi extension exposing `/remote-pi` | ✅ yes |
+| [`relay/`](./relay) | Rust + Tokio | WebSocket routing + signed mesh membership storage | ✅ yes |
+| [`cockpit/`](./cockpit) | Flutter desktop + Rust | Upstream desktop client and `cockpit-server` | ❌ no — unsupported, see above |
+| [`site/`](./site) | NextJS | Landing page + legal pages | ❌ upstream only |
+| [`scripts/`](./scripts) | Shell | Helper scripts (e.g. Docker APK builds) | only `docker-build-apk.sh` |
 
 Contributor and agent engineering standards live in **[`AGENTS.md`](./AGENTS.md)**.
 
