@@ -24,6 +24,10 @@ pub struct RoomMeta {
     /// `room_meta_update` that omits `working` leaves it unchanged — it never
     /// auto-clears. Defaults to `false` until the Pi reports otherwise, and is
     /// always serialized so subscribers can rely on its presence.
+    /// Context-window usage percent (0..=100) for this room. Opaque optional
+    /// integer forwarded from the Pi extension to subscribers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_percent: Option<u8>,
     pub working: bool,
     pub started_at: i64,
 }
@@ -40,6 +44,7 @@ pub struct RoomMeta {
 pub struct RoomMetaPatch {
     pub model: Option<Option<String>>,
     pub thinking: Option<Option<String>>,
+    pub context_percent: Option<Option<u8>>,
     /// `working` is a non-nullable bool, so the patch is a single `Option`:
     /// `None` = field absent (leave current), `Some(b)` = set to `b`. There is
     /// no "clear to null" — `false` *is* the cleared state.
@@ -51,7 +56,10 @@ impl RoomMetaPatch {
     /// otherwise). Used by the registry to skip work when callers send empty
     /// `meta: {}`.
     pub fn is_empty(&self) -> bool {
-        self.model.is_none() && self.thinking.is_none() && self.working.is_none()
+        self.model.is_none()
+            && self.thinking.is_none()
+            && self.context_percent.is_none()
+            && self.working.is_none()
     }
 }
 

@@ -106,6 +106,10 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             .and_then(|m| m.get("thinking"))
             .and_then(|v| v.as_str())
             .map(String::from);
+        let context_percent = room_meta_val
+            .and_then(|m| m.get("context_percent"))
+            .and_then(|v| v.as_u64())
+            .map(|n| n.min(100) as u8);
         let working = room_meta_val
             .and_then(|m| m.get("working"))
             .and_then(|v| v.as_bool())
@@ -120,6 +124,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             cwd,
             model,
             thinking,
+            context_percent,
             working,
             started_at,
         }
@@ -280,12 +285,16 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                     let thinking_patch = meta_obj
                                         .and_then(|m| m.get("thinking"))
                                         .map(|v| v.as_str().map(String::from));
+                                    let context_percent_patch = meta_obj
+                                        .and_then(|m| m.get("context_percent"))
+                                        .map(|v| v.as_u64().map(|n| n.min(100) as u8));
                                     let working_patch = meta_obj
                                         .and_then(|m| m.get("working"))
                                         .and_then(|v| v.as_bool());
                                     let patch = RoomMetaPatch {
                                         model: model_patch,
                                         thinking: thinking_patch,
+                                        context_percent: context_percent_patch,
                                         working: working_patch,
                                     };
                                     if !registry
