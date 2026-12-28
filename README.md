@@ -6,42 +6,52 @@
 
 <p align="center">
   Control your <a href="https://github.com/earendil-works/pi">Pi coding agent</a> from your phone.
-  Pair with a one-time QR code, chat with your local agent, browse allowed folders, run slash commands, and download files directly to your device.
+  Pair with a one-time QR code, manage multi-daemon project sessions, run slash commands with native mobile pickers, and download files directly to your device.
 </p>
 
 > **No prebuilt APKs are released here.**
-> If you want to use the Android app, build the APK yourself using the steps below.
+> If you want to use the Android app, build the `arm64-v8a` release APK yourself using the steps below.
 
 ---
 
 ## About This Fork
 
-This repository is a customized fork of Remote Pi focused on **self-built mobile control** and **extra host-to-phone workflows**.
+This repository is a customized fork of [`jacobaraujo7/remote_pi`](https://github.com/jacobaraujo7/remote_pi) focused on **self-built mobile control**, **multi-session project management**, and **richer host-to-phone workflows**.
 
-Compared to the base project, this fork does **not** point users to prebuilt store apps, published npm packages, or hosted relay servers. Instead, you install the extension directly from this repository, build the Android APK yourself, and run your own relay (see [`relay/README.md`](./relay/README.md)).
+Compared to upstream, this fork does **not** point users to prebuilt store apps, published npm packages, or hosted relay servers. Instead, you install the extension directly from this repository, build the Android APK yourself, and run your own relay (see [`relay/README.md`](./relay/README.md)).
 
 ### What's New in This Fork
 
-- **Browse folders & start sessions remotely**
-  - Choose which host directories the phone is allowed to see using `/remote-pi allow-root <path>`.
-  - Manage the allowlist anytime with `/remote-pi allow-root list` and `/remote-pi allow-root remove <path>`.
-  - Use **Open folder** on the app's Home screen to browse subfolders and launch a new Pi daemon session directly in that folder *(requires the background supervisor — see [Enable Remote Folder Sessions](#optional-enable-remote-folder-sessions))*.
-- **Slash commands from your phone**
-  - Tap the **`/`** button in the chat input bar (or type a slash command) to open a searchable list of all Pi commands — built-ins, extensions, prompts, and skills.
-  - Supports actions like `/compact` and `/new`, expands skills/prompts, and runs extension commands directly from mobile.
+- **Project cards & multi-daemon session management**
+  - Choose which host directories the phone can browse with `/remote-pi allow-root <path>` (`list` / `remove` supported).
+  - Use **Open folder** on the Home screen to browse subfolders and launch Pi daemon sessions directly in that folder *(requires `pi-supervisord` — see [Enable Remote Folder Sessions](#optional-enable-remote-folder-sessions))*.
+  - Run **multiple daemon instances per folder**; the Home screen groups sessions under **project cards** with per-session filtering.
+  - **Re-activate offline folder sessions** directly from the Home screen via the terminal icon.
+  - **Close** active daemon sessions (room-scoped) or **permanently delete** offline sessions (host unregister + history purge) with confirmation.
+  - Manual terminal launches automatically reclaim slot `#1` from a registered daemon.
+- **Slash commands & native mobile pickers**
+  - Tap **`/`** in the chat input bar (or type a slash command) for a searchable list of Pi commands — built-ins, extensions, prompts, and skills.
+  - **Native pickers** for thinking level, fork, settings, quit (routed to the close-session hint), and model selection with **model cost** display.
+  - Host slash-command results are surfaced directly in the app, and terminal-only commands are clearly blocked instead of silently failing.
+- **Live session info & mobile UX**
+  - Session info shows live **model**, **thinking level**, and **context-window usage %**.
+  - **Swipe gestures**: swipe right in chat to go back (on phones) and swipe left/right on the Home screen to cycle **All / Online / Offline** filters.
+  - **Send-on-Enter** toggle in Settings.
+  - **JetBrains Mono** for monospace text with slightly thicker small text for readability.
 - **Download local files from your computer to your phone**
   - Tap `file://` or absolute file path links in agent replies to download files from the session's working directory straight to your phone's **Downloads** folder.
   - Downloads are sandboxed to the working directory, show progress with cancel/open controls, resume from partial downloads, and verify integrity with SHA-256.
-  - All download UI text is in English.
-- **Close daemon sessions from the app**
-  - Long-press a session on the Home screen and tap **Close session** (with a confirmation dialog) to cleanly stop and unregister it.
+  - Host automatically prunes stale files in `.pi/files` every hour.
+- **Host power control**
+  - Optional **Shut down Mac** action in app settings, configured so macOS does not reopen apps after an app-triggered shutdown.
 
 ### Fixes & Improvements
 
-- **Mid-turn streaming**: Assistant text now streams properly even if your phone connects in the middle of a turn that started in the terminal.
+- **Connection & sync reliability**: Reconnect automatically on app resume, hardened reconnect path, and **pull-to-refresh** on the Home screen.
+- **Room & tab stability**: Keeps the Home tab selected and refreshes stale room names.
+- **Mid-turn streaming & persistence**: Assistant text streams properly when connecting mid-turn, and streamed replies persist even when `turn_end` arrives before `agent_done`.
 - **Cleaner Pi startup**: Host-provided Pi packages (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`, and `typebox`) are declared as `peerDependencies` to avoid duplicate module warnings.
 - **Custom relay URL input**: Fixed the onboarding relay URL text field resetting while typing or during screen rebuilds.
-- **Reliable Android file opening**: Downloaded files (including APKs) now open reliably using proper URI permissions, and open errors are displayed clearly in the download banner.
 
 ---
 
@@ -88,7 +98,7 @@ Compared to the base project, this fork does **not** point users to prebuilt sto
 
 ### Optional: Enable Remote Folder Sessions
 
-To **start** or **close** sessions from your phone (not just browse folders), you need two quick commands inside Pi:
+To **start**, **re-activate**, or **close** sessions from your phone (not just browse folders), run these two commands inside Pi:
 
 1. Start the background supervisor (`pi-supervisord`):
 
@@ -116,32 +126,27 @@ You can also run:
 
 ## Build the Android APK Yourself
 
-Prebuilt APKs are **not** published in this repository. Build it locally whenever you need it.
+Prebuilt APKs are **not** published in this repository. Build an `arm64-v8a` release APK locally whenever you need it.
 
 ### Prerequisites
 
 - [Flutter SDK](https://docs.flutter.dev/get-started/install) (Dart SDK `>= 3.11.5`)
-- Android Studio / Android SDK + JDK 17
+- Android Studio / Android SDK + JDK 17 *(or Docker)*
 - Android device running **Android 14 (API 34) or higher** (`minSdk = 34`)
 
-### Steps
+### Option A: Local Flutter build
 
-1. Go to the Flutter app directory:
+1. Go to the Flutter app directory and fetch dependencies:
 
    ```bash
    cd app
-   ```
-
-2. Fetch dependencies:
-
-   ```bash
    flutter pub get
    ```
 
-3. Build the release APK:
+2. Build the `arm64-v8a` release APK:
 
    ```bash
-   flutter build apk --release
+   flutter build apk --release --target-platform android-arm64
    ```
 
    The built APK will be saved to:
@@ -150,16 +155,26 @@ Prebuilt APKs are **not** published in this repository. Build it locally wheneve
    app/build/app/outputs/flutter-apk/app-release.apk
    ```
 
-   > **Signing note:** If `app/android/key.properties` is not present, release builds automatically fall back to the debug signing key so you can build and install locally without extra setup.
+   > **Signing note:** If `app/android/key.properties` is not present, release builds automatically fall back to the debug keystore so they install in-place over existing debug builds via `adb install -r` without wiping app data.
 
-4. Install the APK on your phone:
+3. Install the APK on your phone:
 
    - Copy `app-release.apk` to your phone and open it, **or**
    - Install via USB with ADB:
 
      ```bash
-     adb install app/build/app/outputs/flutter-apk/app-release.apk
+     adb install -r app/build/app/outputs/flutter-apk/app-release.apk
      ```
+
+### Option B: Docker build
+
+From the repository root:
+
+```bash
+./scripts/docker-build-apk.sh release-arm64
+```
+
+*(Also supports `debug` and universal `release` modes.)*
 
 ---
 
@@ -179,6 +194,9 @@ Because the relay operator can see message contents in transit and controls rout
 | [`pi-extension/`](./pi-extension) | Node + TypeScript | Pi extension exposing `/remote-pi` |
 | [`relay/`](./relay) | Rust + Tokio | WebSocket routing + signed mesh membership storage |
 | [`site/`](./site) | NextJS | Landing page + legal pages |
+| [`scripts/`](./scripts) | Shell | Helper scripts (e.g. Docker APK builds) |
+
+Contributor and agent engineering standards live in **[`AGENTS.md`](./AGENTS.md)**.
 
 ## Architecture
 
