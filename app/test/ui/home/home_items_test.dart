@@ -14,6 +14,19 @@ PeerRecord _peer(String epk, {String name = 'Pi'}) => PeerRecord(
 
 void main() {
   group('HomeList.items()', () {
+    test('hides the internal __supervisor__ control room', () {
+      final list = HomeList(
+        peers: [_peer('A')],
+        roomsByPeer: {
+          'A': [
+            const RoomInfo(roomId: 'r1', startedAt: 1, cwd: '/one'),
+            const RoomInfo(roomId: '__supervisor__', startedAt: 2),
+          ],
+        },
+      );
+      expect(list.items().map((i) => i.room.roomId).toList(), ['r1']);
+    });
+
     test(
       'peer without announced rooms produces ZERO items — Home only '
       'shows what is currently live on the relay (no ghost "main" tile)',

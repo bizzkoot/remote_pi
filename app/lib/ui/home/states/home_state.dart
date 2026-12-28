@@ -1,3 +1,5 @@
+import 'package:app/data/transport/connection_manager.dart'
+    show ConnectionManager;
 import 'package:app/pairing/storage.dart';
 import 'package:app/protocol/protocol.dart';
 import 'package:flutter/foundation.dart' show listEquals, mapEquals;
@@ -119,7 +121,12 @@ class HomeList extends HomeState {
           : p.remoteEpk;
       final rooms = roomsByPeer[key];
       if (rooms == null || rooms.isEmpty) continue;
-      final sortedRooms = [...rooms]
+      // The `__supervisor__` control room is an internal plumbing room (host
+      // actions with 0 sessions) — never list it as a session the user could
+      // open and close by mistake.
+      final sortedRooms = [
+        ...rooms.where((r) => r.roomId != ConnectionManager.supervisorRoomId),
+      ]
         ..sort(
           (a, b) => _roomLabel(
             a,

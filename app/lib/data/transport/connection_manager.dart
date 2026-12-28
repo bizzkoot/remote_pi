@@ -1160,6 +1160,7 @@ class ConnectionManager extends Service {
   ///      subsequent app launches address (peer, room) from the start
   ///      and don't re-trigger discovery.
   void _maybeAdoptLegacyRoom(String peerKey, String discoveredRoom) {
+    if (discoveredRoom == supervisorRoomId) return;
     final active = _activePeer;
     if (active == null) return;
     if (toStandardB64(active.remoteEpk) != peerKey) return;
