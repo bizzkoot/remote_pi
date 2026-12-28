@@ -44,6 +44,8 @@ Compared to upstream, this fork does **not** point users to prebuilt store apps,
   - Host automatically prunes stale files in `.pi/files` every hour.
 - **Host power control**
   - Optional **Shut down Mac** action in app settings, configured so macOS does not reopen apps after an app-triggered shutdown.
+- **Off-LAN access over Tailscale**
+  - Keep using your self-hosted relay from cellular (or any network) by adding the Mac's Tailscale URL as a **fallback relay** — no extra server on the Mac and no manual switching between Wi-Fi and mobile data. See [Connect from outside your home network](#connect-from-outside-your-home-network-tailscale).
 
 ### Fixes & Improvements
 
@@ -123,6 +125,31 @@ You can also run:
 - `/remote-pi uninstall` — remove the `pi-supervisord` background service later (keeps your registry)
 
 ---
+
+### Connect from outside your home network (Tailscale)
+
+When your phone leaves the home Wi-Fi it can no longer reach a LAN-only relay. Point it at the same relay over **Tailscale** with a fallback URL — no second relay, no extra server on the Mac, and no manual switching.
+
+**On the Mac**
+
+1. Install Tailscale and log in; the relay already listens on `0.0.0.0:3000` (`relay/src/main.rs`), so nothing in the relay needs changing. Just keep the relay running.
+2. Keep `pi-supervisord` running (see [Enable Remote Folder Sessions](#optional-enable-remote-folder-sessions)) — the app asks it for the Mac's Tailscale address.
+
+**On the phone**
+
+3. Install the Tailscale app, log in to the same tailnet, and turn it on.
+4. Open **Settings → Relay**:
+   - **Primary**: your relay's LAN URL, e.g. `http://192.168.1.140:3000`
+   - **Fallback**: tap **Detect from Mac** — the app asks `pi-supervisord` for the Mac's Tailscale URL (`http://100.x.y.z:3000`, same port as the primary) and fills it in. You can also type it (or the MagicDNS name, e.g. `http://<mac>.<tailnet>.ts.net:3000`) manually.
+   - Tap **Save**.
+
+**How it behaves**
+
+- On every connect the app tries the **primary first** (short 4s timeout), then the **fallback** (10s), and remembers which one answered.
+- The fallback is only a different transport path to the **same relay, same peer and same rooms** — you see the exact same session folders, chats and history over Wi-Fi or over Tailscale, and you never edit the URL when moving between them.
+- A pairing QR generated on the Mac now also carries `fb=<tailscale url>`, so scanning a fresh QR auto-fills the fallback.
+- Pin it in `~/.pi/remote/config.json` with `"fallback_relay": "http://100.x.y.z:3000"` if you prefer not to rely on interface detection.
+- Off-LAN, `http://` over Tailscale is already encrypted on the wire (WireGuard) — `tailscale serve`/HTTPS is optional, not required.
 
 ## Build the Android APK Yourself
 
