@@ -239,7 +239,7 @@ let _myRoomId: string | null = null;   // this Pi's room id (derived from cwd)
 // open instead of starting null. The SDK fires `thinking_level_select`
 // on every change (initial load + user toggle), mirrored to room_meta
 // the same way model is — apps subscribe to one channel for both.
-let _myRoomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; working?: boolean } | null = null;
+let _myRoomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; context_percent?: number; working?: boolean } | null = null;
 let _currentModel: string | undefined = undefined;  // last-known model name
 let _currentThinking: ThinkingLevel | undefined = undefined;  // last-known thinking level
 
@@ -334,6 +334,28 @@ function _publishWorking(working: boolean): void {
   if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, working };
   if (_relay && _myRoomId) {
     _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { working } });
+  }
+}
+
+function _publishContextPercent(ctx: unknown): void {
+  const getUsage = (ctx as { getContextUsage?: () => { percent?: number | null } | undefined } | null)?.getContextUsage;
+  if (typeof getUsage !== "function") return;
+  let percent: number | null | undefined;
+  try {
+    percent = getUsage()?.percent;
+  } catch {
+    return;
+  }
+  if (typeof percent !== "number" || !Number.isFinite(percent)) return;
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  if (_myRoomMeta && _myRoomMeta.context_percent === clamped) return;
+  if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, context_percent: clamped };
+  if (_relay && _myRoomId) {
+    _relay.sendControl({
+      type: "room_meta_update",
+      room_id: _myRoomId,
+      meta: { context_percent: clamped },
+    });
   }
 }
 
@@ -2518,12 +2540,13 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
       _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { working: true } });
     }
   });
-  pi.on("turn_end", () => {
+  pi.on("turn_end", (_event, ctx) => {
     // Plan/32 Part B: publish working=false as room_meta (raw, no debounce).
     if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, working: false };
     if (_relay && _myRoomId) {
       _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { working: false } });
     }
+    _publishContextPercent(ctx);
     _maybeDrainQueuedItem();
   });
 

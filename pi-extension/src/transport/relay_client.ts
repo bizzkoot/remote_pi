@@ -30,16 +30,17 @@ interface AuthMsg { type: "auth"; sig: string }
 export interface RoomMeta {
   name: string;
   cwd: string;
-  /** Friendly model name (e.g. "claude-sonnet-4.5"). Optional — pi-ext sends
-   *  when `ExtensionContext.model` is available; relay/app tolerate absence. */
+  /** Active model name. Optional — pi-ext sends when available. */
   model?: string;
+  /** Context-window usage percent (0..100). Optional. */
+  context_percent?: number;
 }
 
 /** Control frame sent to relay (not routed to app peer). */
 export interface RoomMetaUpdateFrame {
   type: "room_meta_update";
   room_id: string;
-  meta: { model?: string };
+  meta: { model?: string; context_percent?: number };
 }
 
 export interface ConnectOptions {
