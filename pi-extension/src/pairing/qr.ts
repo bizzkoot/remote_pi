@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import qrTerminal from "qrcode-terminal";
+import { resolveTailscaleRelayUrl } from "../config.js";
 
 /** Default ephemeral-token lifetime (also the QR rotation period). */
 export const TOKEN_TTL_MS = 60_000;
@@ -70,6 +71,12 @@ export function buildQRUri(
    * cai em room=main e o relay drops com "dest not found").
    */
   roomId?: string,
+  /**
+   * Fallback relay URL (this machine's Tailscale address) for the case where
+   * the phone is off the home LAN. Emitted as `fb` so the app can store it
+   * without the user typing it in Settings. Null/undefined = omitted.
+   */
+  fallbackRelayUrl?: string | null,
 ): string {
   // `r` (relay URL) removed in plano 14 — relay now comes from app config /
   // pi-ext env|config|default chain. Keeps QR ~30-50 chars shorter.
@@ -85,6 +92,7 @@ export function buildQRUri(
     n: sessionName.slice(0, 80),
   });
   if (roomId) params.set("rm", roomId);
+  if (fallbackRelayUrl) params.set("fb", fallbackRelayUrl);
   return `remotepi://pair?${params.toString()}`;
 }
 
@@ -132,7 +140,13 @@ export function startQRRotation(
   const rotate = () => {
     if (stopped) return;
     const { token, expiresAt } = qrSession.issueToken();
-    const uri = buildQRUri(token, longtermEdPk, sessionName, roomId);
+    const uri = buildQRUri(
+      token,
+      longtermEdPk,
+      sessionName,
+      roomId,
+      resolveTailscaleRelayUrl(),
+    );
     displayQR(uri);
     console.log(
       `⏱  Renews at ${new Date(expiresAt).toLocaleTimeString()} — waiting for scan…`,

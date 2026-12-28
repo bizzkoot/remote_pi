@@ -217,6 +217,7 @@ export type ClientMessage =
   // Slash-command discovery + explicit invocation from the app picker.
   | { type: "list_commands"; id: string }
   | { type: "list_sessions"; id: string }
+  | { type: "get_tailscale_url"; id: string }
   | { type: "command_invoke"; id: string; text: string };
 
 /**
@@ -384,6 +385,12 @@ export type ServerMessage =
       type: "commands_list";
       in_reply_to: string;
       commands: WireCommand[];
+    }
+  // Tailscale fallback relay URL for the phone (null when not detected).
+  | {
+      type: "tailscale_url";
+      in_reply_to: string;
+      url: string | null;
     };
 
 export type WireCommandSource = "builtin" | "extension" | "prompt" | "skill";

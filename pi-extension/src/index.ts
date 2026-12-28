@@ -134,6 +134,7 @@ import {
   isValidRelayUrl,
   isWebSocketScheme,
   toWebSocketUrl,
+  resolveTailscaleRelayUrl,
 } from "./config.js";
 import { Box, Container, Image, Text } from "@earendil-works/pi-tui";
 
@@ -3454,7 +3455,13 @@ async function _cmdPair(ctx: Pick<ExtensionContext, "ui" | "cwd">, args = ""): P
   const ttlMs = ttlMatch ? clampPairTtlMs(Number(ttlMatch[1]) * 1000) : TOKEN_TTL_MS;
   const { token, expiresAt } = qrSession.issueToken(ttlMs);
   const roomId = _myRoomId ?? roomIdFor(cwd, sessionName);
-  const qrUri = buildQRUri(token, edKp.publicKey, sessionName, roomId);
+  const qrUri = buildQRUri(
+    token,
+    edKp.publicKey,
+    sessionName,
+    roomId,
+    resolveTailscaleRelayUrl(),
+  );
   // Render both the QR ASCII and the copy-paste URI inside the Pi TUI's
   // chat panel via `pi.sendMessage` — the same channel the SDK uses for
   // agent responses + tool results. `process.stderr.write` (the old QR
@@ -5081,6 +5088,14 @@ export function _routeClientMessageFrom(
         type: "commands_list",
         in_reply_to: msg.id,
         commands: out,
+      });
+      break;
+    }
+    case "get_tailscale_url": {
+      sender.send({
+        type: "tailscale_url",
+        in_reply_to: msg.id,
+        url: resolveTailscaleRelayUrl(),
       });
       break;
     }

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { networkInterfaces } from "node:os";
 
 const CONFIG_DIR = path.join(os.homedir(), ".pi", "remote");
 const CONFIG_FILE = path.join(CONFIG_DIR, "config.json");
@@ -14,7 +15,7 @@ const CONFIG_FILE = path.join(CONFIG_DIR, "config.json");
  */
 export const kDefaultRelayUrl = "https://relay-rp1.jacobmoura.work";
 
-export type RemotePiConfig = { relay?: string; allowed_roots?: string[] };
+export type RemotePiConfig = { relay?: string; allowed_roots?: string[]; fallback_relay?: string };
 
 export function loadConfig(): RemotePiConfig {
   try {
@@ -108,4 +109,62 @@ export function toHttpUrl(url: string): string {
   if (lower.startsWith("wss://")) return "https://" + url.slice("wss://".length);
   if (lower.startsWith("ws://"))  return "http://"  + url.slice("ws://".length);
   return url;
+}
+
+// ── Tailscale fallback relay ─────────────────────────────────────────────────
+
+/** Successful resolution only — a stopped Tailscale is retried on the next call. */
+let _tailscaleCache: string | null = null;
+
+/**
+ * Tailscale IPv4 from the live network interfaces (100.64.0.0/10 CGNAT range).
+ * Reads the interface table rather than shelling out to the Tailscale CLI:
+ * under launchd the macOS app CLI fails ("The Tailscale GUI failed to start")
+ * even when the tunnel is up, which made this return null from the supervisor.
+ */
+function tailscaleIpv4(): string | null {
+  for (const addrs of Object.values(networkInterfaces())) {
+    for (const a of addrs ?? []) {
+      if (a.family !== "IPv4" || a.internal) continue;
+      const m = /^100\.(\d{1,3})\./.exec(a.address);
+      if (!m) continue;
+      const second = Number(m[1]);
+      if (second >= 64 && second <= 127) return a.address;
+    }
+  }
+  return null;
+}
+
+/** Private/LAN host — the only case where a Tailscale fallback makes sense. */
+function isLanHost(host: string): boolean {
+  if (host === "localhost" || host.startsWith("127.")) return true;
+  if (host.startsWith("192.168.") || host.startsWith("10.")) return true;
+  const m = /^172\.(\d+)\./.exec(host);
+  if (m) {
+    const second = Number(m[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+/**
+ * Fallback relay URL the phone should try when it's off the LAN: this
+ * machine's Tailscale address on the same port as the primary relay
+ * (`http://100.x.y.z:<port>`). Precedence: config `fallback_relay` >
+ * Tailscale interface. Returns null when the primary relay isn't local (a
+ * community relay is already reachable everywhere) or Tailscale isn't running.
+ */
+export function resolveTailscaleRelayUrl(): string | null {
+  const cfg = loadConfig();
+  if (cfg.fallback_relay && isValidRelayUrl(cfg.fallback_relay)) {
+    return toHttpUrl(cfg.fallback_relay);
+  }
+  if (_tailscaleCache) return _tailscaleCache;
+  const primary = new URL(resolveRelayUrl().url);
+  if (!isLanHost(primary.hostname)) return null;
+  const ip = tailscaleIpv4();
+  if (!ip) return null;
+  const port = primary.port ? `:${primary.port}` : "";
+  _tailscaleCache = `http://${ip}${port}`;
+  return _tailscaleCache;
 }

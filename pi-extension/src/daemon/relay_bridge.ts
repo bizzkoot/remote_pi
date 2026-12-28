@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { resolveRelayUrl, toWebSocketUrl } from "../config.js";
+import { resolveRelayUrl, resolveTailscaleRelayUrl, toWebSocketUrl } from "../config.js";
 import { assertAllowedPath, getAllowedRoots, listSubdirectories } from "../folders/allowlist.js";
 import { handleHostShutdown } from "../host/power.js";
 import { getOrCreateEd25519Keypair, listPeers } from "../pairing/storage.js";
@@ -124,7 +124,9 @@ export class SupervisorRelayBridge {
   private _sendTo(client: RelayClient, peer: string, room: string | undefined, payload: unknown): void {
     const envelope: Record<string, unknown> = {
       peer,
-      ct: JSON.stringify(payload),
+      // Wire format is base64-encoded JSON — matches the app's WsTransport
+      // (`ct: base64.encode(bytes)`, decodes with `_b64Decode`).
+      ct: Buffer.from(JSON.stringify(payload), "utf8").toString("base64"),
     };
     if (room) envelope["room"] = room;
     client.send(JSON.stringify(envelope));
@@ -151,11 +153,19 @@ export class SupervisorRelayBridge {
 
     let msg: IncomingHostMsg;
     try {
-      msg = JSON.parse(env.ct) as IncomingHostMsg;
+      // Inbound `ct` is base64-encoded JSON (app WsTransport.
+      // send → `ct: base64.encode(data)`). Parsing it directly as JSON was
+      // silently dropping every app request.
+      const plaintext = Buffer.from(env.ct, "base64").toString("utf8");
+      msg = JSON.parse(plaintext) as IncomingHostMsg;
     } catch {
       return;
     }
     if (!msg || typeof msg.type !== "string" || typeof msg.id !== "string") return;
+
+    console.log(
+      `[pi-supervisord] bridge rx type=${msg.type} room=${env.room ?? "-"} peer=…${env.peer.slice(-8)}`,
+    );
 
     const peer = env.peer;
     const room = env.room ?? SUPERVISOR_ROOM_ID;
@@ -230,6 +240,14 @@ export class SupervisorRelayBridge {
             error: err instanceof Error ? err.message : String(err),
           });
         }
+        break;
+      }
+      case "get_tailscale_url": {
+        send({
+          type: "tailscale_url",
+          in_reply_to: msg.id,
+          url: resolveTailscaleRelayUrl(),
+        });
         break;
       }
       case "host_shutdown": {
