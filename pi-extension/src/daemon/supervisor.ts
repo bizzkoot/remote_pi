@@ -29,6 +29,7 @@ import {
   type NewJobInput,
 } from "./cron_registry.js";
 import { appendCronLog, readCronLog, type CronResult } from "./cron_log.js";
+import { SupervisorRelayBridge } from "./relay_bridge.js";
 
 /**
  * Central process that owns the daemon fleet (plan/26).
@@ -129,9 +130,15 @@ export class Supervisor {
   private readonly children = new Map<string, ChildSlot>();
   /** Live croner schedules, keyed by cron job id (plan/39). */
   private readonly cronJobs = new Map<string, Cron>();
+  private readonly relayBridge: SupervisorRelayBridge;
   private shuttingDown = false;
 
-  constructor(private readonly opts: SupervisorOptions) {}
+  constructor(private readonly opts: SupervisorOptions) {
+    this.relayBridge = new SupervisorRelayBridge({
+      startDaemon: (id) => { this._opStart(id); },
+      unregisterDaemon: async (id) => { await this._opUnregister(id); },
+    });
+  }
 
   /** Bind the control UDS + spawn all registered daemons. */
   async start(): Promise<void> {
@@ -144,11 +151,14 @@ export class Supervisor {
     // Cron (plan/39): schedule all enabled jobs, then run any missed catchup.
     this._reconcileCron();
     this._runCatchup();
+    // Connect the supervisor control room so host actions work with 0 daemons.
+    this.relayBridge.start();
   }
 
   /** Graceful shutdown: stop all children, close UDS. */
   async stop(): Promise<void> {
     this.shuttingDown = true;
+    this.relayBridge.stop();
     // Stop all cron schedules (plan/39) so no fire races with teardown.
     for (const c of this.cronJobs.values()) c.stop();
     this.cronJobs.clear();
