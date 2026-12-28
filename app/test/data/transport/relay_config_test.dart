@@ -129,4 +129,37 @@ void main() {
       expect(kDefaultRelayUrl, startsWith('https://'));
     });
   });
+
+  group('relay_config — resolveRelayCandidates', () {
+    test('primary only when no fallback is set', () async {
+      final p = Preferences(_FakeStore());
+      await p.setRelayUrl('http://192.168.1.140:3000');
+      expect(resolveRelayCandidates(p), ['http://192.168.1.140:3000']);
+    });
+
+    test('primary then fallback when both are set', () async {
+      final p = Preferences(_FakeStore());
+      await p.setRelayUrl('http://192.168.1.140:3000');
+      await p.setFallbackRelayUrl('http://100.64.0.5:3000');
+      expect(resolveRelayCandidates(p), [
+        'http://192.168.1.140:3000',
+        'http://100.64.0.5:3000',
+      ]);
+    });
+
+    test('fallback equal to primary is not tried twice', () async {
+      final p = Preferences(_FakeStore());
+      await p.setRelayUrl('http://192.168.1.140:3000');
+      await p.setFallbackRelayUrl('http://192.168.1.140:3000');
+      expect(resolveRelayCandidates(p), ['http://192.168.1.140:3000']);
+    });
+
+    test('fallback persists and clears', () async {
+      final p = Preferences(_FakeStore());
+      await p.setFallbackRelayUrl('http://100.64.0.5:3000');
+      expect(p.fallbackRelayUrl, 'http://100.64.0.5:3000');
+      await p.setFallbackRelayUrl('');
+      expect(p.fallbackRelayUrl, isNull);
+    });
+  });
 }

@@ -281,6 +281,18 @@ class ConnectionManager extends Service {
     return live.contains(supervisorRoomId) ? supervisorRoomId : null;
   }
 
+  /// The `__supervisor__` control room when it's live on the active peer,
+  /// else null. Host-level requests should prefer it over any session room so
+  /// they don't depend on a session's extension version.
+  String? get supervisorRequestRoomId {
+    final epk = _activePeer?.remoteEpk;
+    if (epk == null || _status is! StatusOnline) return null;
+    final live = _liveRoomIds[toStandardB64(epk)];
+    return (live != null && live.contains(supervisorRoomId))
+        ? supervisorRoomId
+        : null;
+  }
+
   /// Switch the destination room WITHOUT closing the current WS. The
   /// outer envelope's `room` field on subsequent sends will carry this
   /// value. Use when the user taps a different Pi cwd on Home.

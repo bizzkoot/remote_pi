@@ -70,6 +70,9 @@ Future<PairingResult> performPairing({
   /// detect mismatch vs `qr.relayUrl` for legacy QRs. Passed in by
   /// the caller (PairingViewModel reads it from Preferences).
   required String currentRelayUrl,
+  /// Other endpoints the app will try for the same Mac relay (the Tailscale
+  /// fallback). A QR pointing at any of them is not a mismatch.
+  List<String> alternativeRelayUrls = const [],
 }) async {
   // Plan 14: legacy QRs may carry `r=<url>`. If that URL does not
   // match the app's configured relay, the device would attempt to
@@ -78,7 +81,8 @@ Future<PairingResult> performPairing({
   // user's relay while the Pi is waiting on another). Detect and
   // surface — UI (PairingViewModel) can show "trocar relay?" modal.
   if (qr.relayUrl != null &&
-      toWsRelayUrl(qr.relayUrl!) != toWsRelayUrl(currentRelayUrl)) {
+      ![currentRelayUrl, ...alternativeRelayUrls]
+          .any((u) => toWsRelayUrl(u) == toWsRelayUrl(qr.relayUrl!))) {
     throw PairingError(
       code: 'relay_mismatch',
       message: 'QR points to "${qr.relayUrl}", '

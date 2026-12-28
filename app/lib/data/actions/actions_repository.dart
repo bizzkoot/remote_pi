@@ -110,6 +110,9 @@ abstract class IActionsRepository extends Repository {
   Future<List<CommandInfo>> listCommands();
   Future<List<SessionFileInfo>> listSessions();
 
+  /// Host's Tailscale fallback relay URL, or null when not detected there.
+  Future<String?> getTailscaleUrl();
+
   /// Stop + unregister the daemon session running at [cwd].
   Future<void> closeSession(String cwd);
 
@@ -221,6 +224,13 @@ class ActionsRepository extends Repository implements IActionsRepository {
         p.timeout.cancel();
         if (!p.completer.isCompleted) {
           p.completer.complete(sessions);
+        }
+      case TailscaleUrl(:final inReplyTo, :final url):
+        final p = _pending.remove(inReplyTo);
+        if (p == null) return;
+        p.timeout.cancel();
+        if (!p.completer.isCompleted) {
+          p.completer.complete(url);
         }
       default:
         // All other ServerMessages are owned by SessionRepository.
@@ -355,13 +365,46 @@ class ActionsRepository extends Repository implements IActionsRepository {
   }
 
   @override
+  Future<String?> getTailscaleUrl() async {
+    final result = await _dispatchOnLiveRoom<String?>(
+      (id) => GetTailscaleUrl(id: id),
+      preferSupervisor: true,
+    );
+    return result;
+  }
+
+  @override
   Future<void> closeSession(String cwd) async {
     await _dispatch<void>((id) => SessionClose(id: id, cwd: cwd));
   }
 
   @override
   Future<void> shutdownHost() async {
-    await _dispatch<void>((id) => HostShutdown(id: id));
+    await _dispatchOnLiveRoom<void>((id) => HostShutdown(id: id));
+  }
+
+  /// Host-level request that must be answered even with zero sessions open:
+  /// send on a room that can actually serve it — the `__supervisor__` control
+  /// room when [preferSupervisor] and it's live, else the active session when
+  /// it's live, else any live session room, else the supervisor room.
+  /// The transport demuxes inbound envelopes by sender room (WsTransport drops
+  /// mismatches), so the room switch must stay until the reply lands; the
+  /// previous room is restored afterwards.
+  Future<T> _dispatchOnLiveRoom<T>(
+    ClientMessage Function(String id) builder, {
+    bool preferSupervisor = false,
+  }) async {
+    final room = preferSupervisor
+        ? (_conn.supervisorRequestRoomId ?? _conn.requestRoomId)
+        : _conn.requestRoomId;
+    final prevRoom = _conn.activeRoomId;
+    final switched = room != null && room != prevRoom;
+    if (switched) _conn.switchRoom(room);
+    try {
+      return await _dispatch<T>(builder);
+    } finally {
+      if (switched) _conn.switchRoom(prevRoom);
+    }
   }
 
   Future<T> _dispatch<T>(ClientMessage Function(String id) builder) async {

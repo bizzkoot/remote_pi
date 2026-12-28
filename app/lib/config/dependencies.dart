@@ -77,7 +77,9 @@ Future<void> setupDependencies() async {
   // post-Wave-2 URL scheme decision — see plan/24-fix-app-url-scheme).
   // No translation needed: the relay's `/mesh` endpoint shares host +
   // port with the WebSocket.
-  final meshClient = MeshClient(baseUrlProvider: () => resolveRelayUrl(prefs));
+  final meshClient = MeshClient(
+    baseUrlProvider: () => _activeRelayUrl ?? resolveRelayUrl(prefs),
+  );
   _injector.addInstance<MeshClient>(meshClient);
   final meshSync = MeshSyncService(
     meshClient,
@@ -242,23 +244,15 @@ Future<IChannel> _productionConnectionFactory(
   // in `ChatConnecting` forever. Throwing here pushes the manager into
   // its retry/backoff path, which is observable as `StatusRetrying` and
   // renders a "reconnecting" banner rather than an empty spinner.
-  const wsConnectTimeout = Duration(seconds: 10);
-  // Resolve the GLOBAL relay URL (plan 14): user override > default.
-  // `peer.relayUrl` is kept on PeerRecord for legacy QR payloads but is
-  // no longer consulted when opening a connection.
-  final relayUrl = resolveRelayUrl(_injector.get<Preferences>());
-  final transport =
-      await WsTransport.connect(
-        relayUrl: relayUrl,
-        peerPubkey: peer.remoteEpk,
-        ed25519Key: ownerKey,
-      ).timeout(
-        wsConnectTimeout,
-        onTimeout: () => throw TimeoutException(
-          'WS connect to $relayUrl timed out after '
-          '${wsConnectTimeout.inSeconds}s',
-        ),
-      );
+  // Resolve the GLOBAL relay endpoints (plan 14): user override > default,
+  // plus the optional Tailscale fallback. `peer.relayUrl` is kept on
+  // PeerRecord for legacy QR payloads but is no longer consulted here.
+  final relayUrls = resolveRelayCandidates(_injector.get<Preferences>());
+  final transport = await _connectAnyRelay(
+    relayUrls: relayUrls,
+    peerPubkey: peer.remoteEpk,
+    ed25519Key: ownerKey,
+  );
 
   if (cancel.isCancelled) {
     await transport.close();
@@ -276,17 +270,58 @@ Future<PeerTransport> _productionPairingTransportFactory(
   QrPairPayload qr,
   SimpleKeyPair deviceEd25519,
 ) async {
-  // Plan 14: pairing connects via the GLOBAL relay URL (Preferences),
+  // Plan 14: pairing connects via the GLOBAL relay endpoints (Preferences),
   // not whatever was embedded in the QR. Mismatch between qr.relayUrl
-  // and the user's configured relay is handled upstream by
+  // and the user's configured relays is handled upstream by
   // `pair_request_flow.dart` (raises a `relay_mismatch` error that
   // PairingViewModel surfaces as a "trocar relay?" modal).
-  final relayUrl = resolveRelayUrl(_injector.get<Preferences>());
-  return WsTransport.connect(
-    relayUrl: relayUrl,
+  final relayUrls = resolveRelayCandidates(_injector.get<Preferences>());
+  return _connectAnyRelay(
+    relayUrls: relayUrls,
     peerPubkey: qr.epk,
     ed25519Key: deviceEd25519,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Relay endpoint fallback (Tailscale MVP) — tries each URL in order and
+// returns the first that authenticates. The non-final attempts get a short
+// timeout so a phone off the home LAN fails over quickly instead of stalling
+// the reconnect path for the full 10s. Also remembers which endpoint won so
+// the mesh HTTP client follows it.
+// ---------------------------------------------------------------------------
+
+String? _activeRelayUrl;
+
+Future<WsTransport> _connectAnyRelay({
+  required List<String> relayUrls,
+  required String peerPubkey,
+  required SimpleKeyPair ed25519Key,
+}) async {
+  const quickTimeout = Duration(seconds: 4);
+  const fullTimeout = Duration(seconds: 10);
+  Object? lastError;
+  for (var i = 0; i < relayUrls.length; i++) {
+    final url = relayUrls[i];
+    final timeout = i == relayUrls.length - 1 ? fullTimeout : quickTimeout;
+    try {
+      final transport = await WsTransport.connect(
+        relayUrl: url,
+        peerPubkey: peerPubkey,
+        ed25519Key: ed25519Key,
+      ).timeout(
+        timeout,
+        onTimeout: () => throw TimeoutException(
+          'WS connect to $url timed out after ${timeout.inSeconds}s',
+        ),
+      );
+      _activeRelayUrl = url;
+      return transport;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError!;
 }
 
 // ---------------------------------------------------------------------------

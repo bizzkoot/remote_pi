@@ -324,5 +324,47 @@ void main() {
         vm.dispose();
       },
     );
+
+    test('saveRelayUrls persists primary + fallback and clears fallback',
+        () async {
+      final prefs = Preferences(_FakeSecureStorage());
+      final vm = SettingsViewModel(_FakeStorage([]), prefs, _conn());
+      await Future<void>.delayed(Duration.zero);
+
+      expect(vm.fallbackRelayUrlOverride, '');
+      final err = await vm.saveRelayUrls(
+        primary: 'http://192.168.1.140:3000',
+        fallback: 'http://100.64.0.5:3000',
+      );
+      expect(err, isNull);
+      expect(prefs.relayUrl, 'http://192.168.1.140:3000');
+      expect(prefs.fallbackRelayUrl, 'http://100.64.0.5:3000');
+      expect(vm.fallbackRelayUrlOverride, 'http://100.64.0.5:3000');
+
+      // Empty fallback clears it, primary untouched.
+      final err2 = await vm.saveRelayUrls(primary: 'http://192.168.1.140:3000');
+      expect(err2, isNull);
+      expect(prefs.fallbackRelayUrl, isNull);
+
+      vm.dispose();
+    });
+
+    test('saveRelayUrls rejects an invalid fallback without persisting',
+        () async {
+      final prefs = Preferences(_FakeSecureStorage());
+      final vm = SettingsViewModel(_FakeStorage([]), prefs, _conn());
+      await Future<void>.delayed(Duration.zero);
+
+      final err = await vm.saveRelayUrls(
+        primary: 'http://192.168.1.140:3000',
+        fallback: 'wss://bad.example',
+      );
+      expect(err, isNotNull);
+      expect(err, contains('Fallback:'));
+      expect(prefs.relayUrl, isNull);
+      expect(prefs.fallbackRelayUrl, isNull);
+
+      vm.dispose();
+    });
   });
 }

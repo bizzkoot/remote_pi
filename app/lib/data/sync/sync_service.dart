@@ -829,6 +829,7 @@ class SyncService extends Service {
       case ModelsList():
       case CommandsList():
       case SessionsList():
+      case TailscaleUrl():
         break;
       case ActionOk(:final inReplyTo):
         if (_pendingSlashIds.remove(inReplyTo)) break;

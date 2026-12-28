@@ -16,6 +16,7 @@ class Preferences extends ChangeNotifier {
   bool _enterToSend = true;
   String? _selectedPeerEpk;
   String? _relayUrl;
+  String? _fallbackRelayUrl;
   bool _onboardingCompleted = false;
   ThemeMode _themeMode = ThemeMode.system;
   AppFontScale _fontScale = AppFontScale.standard;
@@ -27,6 +28,7 @@ class Preferences extends ChangeNotifier {
   static const _kEnterToSendKey = 'prefs.enter_to_send';
   static const _kSelectedPeerEpkKey = 'prefs.selected_peer_epk';
   static const _kRelayUrlKey = 'prefs.relay_url';
+  static const _kFallbackRelayUrlKey = 'prefs.fallback_relay_url';
   static const _kOnboardingCompletedKey = 'prefs.onboarding_completed';
   static const _kThemeModeKey = 'prefs.theme_mode';
   static const _kFontScaleKey = 'prefs.font_scale';
@@ -76,6 +78,11 @@ class Preferences extends ChangeNotifier {
   /// during onboarding step 2 (custom relay).
   String? get relayUrl => _relayUrl;
 
+  /// Optional second relay endpoint tried when [relayUrl] is unreachable
+  /// (e.g. the Mac's Tailscale URL for use outside the home LAN). `null` =
+  /// no fallback. See [resolveRelayCandidates] in `relay_config.dart`.
+  String? get fallbackRelayUrl => _fallbackRelayUrl;
+
   /// `true` after the user completed the 3-step onboarding flow at least
   /// once. Drives `/boot` redirect: false → `/onboarding`, true → `/home`.
   bool get onboardingCompleted => _onboardingCompleted;
@@ -120,6 +127,14 @@ class Preferences extends ChangeNotifier {
     final relayCleaned = (relay != null && relay.isNotEmpty) ? relay : null;
     if (relayCleaned != _relayUrl) {
       _relayUrl = relayCleaned;
+      changed = true;
+    }
+
+    final fallbackRelay = await _store.read(key: _kFallbackRelayUrlKey);
+    final fallbackCleaned =
+        (fallbackRelay != null && fallbackRelay.isNotEmpty) ? fallbackRelay : null;
+    if (fallbackCleaned != _fallbackRelayUrl) {
+      _fallbackRelayUrl = fallbackCleaned;
       changed = true;
     }
 
@@ -202,6 +217,19 @@ class Preferences extends ChangeNotifier {
       await _store.delete(key: _kRelayUrlKey);
     } else {
       await _store.write(key: _kRelayUrlKey, value: cleaned);
+    }
+    notifyListeners();
+  }
+
+  /// Set or clear the fallback relay URL. `null` or empty clears it.
+  Future<void> setFallbackRelayUrl(String? value) async {
+    final cleaned = (value != null && value.isNotEmpty) ? value : null;
+    if (cleaned == _fallbackRelayUrl) return;
+    _fallbackRelayUrl = cleaned;
+    if (cleaned == null) {
+      await _store.delete(key: _kFallbackRelayUrlKey);
+    } else {
+      await _store.write(key: _kFallbackRelayUrlKey, value: cleaned);
     }
     notifyListeners();
   }

@@ -48,7 +48,10 @@ class _FakeStorage extends PairingStorage {
 }
 
 Future<({ActionsRepository repo, ConnectionManager cm, _FakeChannel ch})>
-_setup({Duration timeout = const Duration(seconds: 5)}) async {
+_setup({
+  Duration timeout = const Duration(seconds: 5),
+  String? roomId,
+}) async {
   final ch = _FakeChannel();
   // emitDebounce: zero so rooms/presence updates flow synchronously
   // through the rooms stream and the ActionsRepository's reactive
@@ -62,11 +65,12 @@ _setup({Duration timeout = const Duration(seconds: 5)}) async {
   final repo = ActionsRepository(cm, timeout: timeout);
   cm.adopt(
     ch,
-    const PeerRecord(
+    PeerRecord(
       remoteEpk: 'epk_actions',
       sessionName: 'pi',
       relayUrl: 'ws://localhost',
       pairedAt: '2026-01-01T00:00:00Z',
+      roomId: roomId,
     ),
   );
   // Let the StatusOnline emit propagate into the repo.
@@ -487,6 +491,88 @@ void main() {
         ),
       );
       await future;
+      s.cm.dispose();
+    });
+  });
+
+  group('ActionsRepository — tailscale fallback url', () {
+    test('getTailscaleUrl() resolves with the url from tailscale_url',
+        () async {
+      final s = await _setup();
+      final future = s.repo.getTailscaleUrl();
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      final sent = s.ch.sent.single as GetTailscaleUrl;
+      s.ch.push(
+        TailscaleUrl(inReplyTo: sent.id, url: 'http://100.103.84.7:3000'),
+      );
+      expect(await future, 'http://100.103.84.7:3000');
+      s.cm.dispose();
+    });
+
+    test('getTailscaleUrl() resolves null when the host has no fallback',
+        () async {
+      final s = await _setup();
+      final future = s.repo.getTailscaleUrl();
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      final sent = s.ch.sent.single as GetTailscaleUrl;
+      s.ch.push(TailscaleUrl(inReplyTo: sent.id));
+      expect(await future, isNull);
+      s.cm.dispose();
+    });
+
+    test('getTailscaleUrl() routes via the supervisor room when no session '
+        'room is live, then restores the active room', () async {
+      final s = await _setup(roomId: 'room_active');
+      final epk = s.cm.activePeer!.remoteEpk;
+      s.ch.pushControl(
+        RoomsSnapshot(
+          peer: epk,
+          rooms: const [
+            RoomInfo(roomId: '__supervisor__', startedAt: 0),
+          ],
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final before = s.cm.activeRoomId;
+      expect(before, isNot('__supervisor__'));
+
+      final future = s.repo.getTailscaleUrl();
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      expect(s.cm.activeRoomId, '__supervisor__');
+      final sent = s.ch.sent.single as GetTailscaleUrl;
+      s.ch.push(
+        TailscaleUrl(inReplyTo: sent.id, url: 'http://100.103.84.7:3000'),
+      );
+      expect(await future, 'http://100.103.84.7:3000');
+      expect(s.cm.activeRoomId, before);
+      s.cm.dispose();
+    });
+
+    test('getTailscaleUrl() prefers the supervisor room over a live session '
+        'room', () async {
+      final s = await _setup(roomId: 'room_session');
+      final epk = s.cm.activePeer!.remoteEpk;
+      s.ch.pushControl(
+        RoomsSnapshot(
+          peer: epk,
+          rooms: const [
+            RoomInfo(roomId: 'room_session', startedAt: 0),
+            RoomInfo(roomId: '__supervisor__', startedAt: 0),
+          ],
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      final before = s.cm.activeRoomId;
+
+      final future = s.repo.getTailscaleUrl();
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      expect(s.cm.activeRoomId, '__supervisor__');
+      final sent = s.ch.sent.single as GetTailscaleUrl;
+      s.ch.push(
+        TailscaleUrl(inReplyTo: sent.id, url: 'http://100.103.84.7:3000'),
+      );
+      expect(await future, 'http://100.103.84.7:3000');
+      expect(s.cm.activeRoomId, before);
       s.cm.dispose();
     });
   });

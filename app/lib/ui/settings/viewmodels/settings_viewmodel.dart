@@ -67,19 +67,59 @@ class SettingsViewModel extends ViewModel<SettingsState> {
   /// default endpoint [kDefaultRelayUrl].
   String get relayUrlOverride => _prefs.relayUrl ?? kDefaultRelayUrl;
 
-  Future<String?> saveRelayUrl(String? value) async {
-    if (value == null || value.trim().isEmpty) {
+  /// Optional fallback relay URL (e.g. the Mac's Tailscale URL). '' when unset.
+  String get fallbackRelayUrlOverride => _prefs.fallbackRelayUrl ?? '';
+
+  Future<String?> saveRelayUrl(String? value) =>
+      saveRelayUrls(primary: value ?? '', fallback: _prefs.fallbackRelayUrl);
+
+  /// Persist the primary relay URL and the optional fallback, then reconnect
+  /// so the new endpoints are tried immediately. Empty [fallback] clears it.
+  Future<String?> saveRelayUrls({
+    required String primary,
+    String? fallback,
+  }) async {
+    final p = primary.trim();
+    if (p.isEmpty) {
       return 'Enter a URL or clear the field to use the default relay.';
     }
-    final trimmed = value.trim();
-
-    final reason = relayUrlValidationMessage(trimmed);
+    final reason = relayUrlValidationMessage(p);
     if (reason != null) return reason;
-    await _prefs.setRelayUrl(trimmed);
+    final f = (fallback ?? '').trim();
+    if (f.isNotEmpty) {
+      final fbReason = relayUrlValidationMessage(f);
+      if (fbReason != null) return 'Fallback: $fbReason';
+    }
+    await _prefs.setRelayUrl(p);
+    await _prefs.setFallbackRelayUrl(f.isEmpty ? null : f);
 
     await _conn.disconnect();
     _conn.boot(preferredEpk: _prefs.selectedPeerEpk);
     return null;
+  }
+
+  /// Ask the Mac for its Tailscale fallback relay URL and store it as the
+  /// fallback (so off-LAN reconnects work without typing it). Returns null on
+  /// success or an error message for the UI.
+  Future<String?> detectTailscaleUrl() async {
+    final actions = _actions;
+    if (actions == null) return 'Not connected';
+    try {
+      final url = await actions.getTailscaleUrl();
+      if (url == null || url.isEmpty) {
+        return 'Tailscale not detected on the Mac (is it running there?)';
+      }
+      final reason = relayUrlValidationMessage(url);
+      if (reason != null) return reason;
+      await _prefs.setFallbackRelayUrl(url);
+      await _conn.disconnect();
+      _conn.boot(preferredEpk: _prefs.selectedPeerEpk);
+      return null;
+    } on ActionFailure catch (e) {
+      return e.message;
+    } catch (e) {
+      return '$e';
+    }
   }
 
   /// Revoke pairing locally. Drops the peer from the relay's presence

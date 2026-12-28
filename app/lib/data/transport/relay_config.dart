@@ -44,6 +44,18 @@ const String kRelayUrlInvalidGeneric =
 String resolveRelayUrl(Preferences prefs) =>
     prefs.relayUrl ?? kDefaultRelayUrl;
 
+/// Relay endpoints to try in order: the primary ([resolveRelayUrl]) first,
+/// then `prefs.fallbackRelayUrl` when set (typically the Mac's Tailscale URL)
+/// and different from the primary. Callers stop at the first that answers, so
+/// a phone outside the home LAN falls over to Tailscale without the user
+/// editing Settings.
+List<String> resolveRelayCandidates(Preferences prefs) {
+  final primary = resolveRelayUrl(prefs);
+  final fallback = prefs.fallbackRelayUrl;
+  if (fallback == null || fallback == primary) return [primary];
+  return [primary, fallback];
+}
+
 /// Translates the canonical HTTP-form relay URL into the WebSocket
 /// form expected by the underlying transport. `https://` → `wss://`,
 /// `http://` → `ws://`. Pre-existing `ws(s)://` URLs (legacy QR

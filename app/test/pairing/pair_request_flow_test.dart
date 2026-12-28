@@ -119,6 +119,39 @@ void main() {
     );
 
     test(
+      'proceeds when qr.relayUrl matches an alternative (fallback) relay',
+      () async {
+        final q1 = _Q();
+        final q2 = _Q();
+        final pi = _MemTransport(send: q1, recv: q2);
+        final app = _MemTransport(send: q2, recv: q1);
+        final qr = _qr(relayUrl: 'http://100.64.0.5:3000');
+        final storage = _FakeStorage();
+
+        unawaited(() async {
+          final raw = await pi.receive();
+          final req = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
+          await pi.send(Uint8List.fromList(utf8.encode(jsonEncode({
+            'type': 'pair_ok',
+            'in_reply_to': req['id'],
+            'session_name': 'Pi',
+          }))));
+        }());
+
+        final result = await performPairing(
+          qr: qr,
+          transport: app,
+          storage: storage,
+          deviceName: 'phone',
+          currentRelayUrl: 'http://192.168.1.140:3000',
+          alternativeRelayUrls: ['http://100.64.0.5:3000'],
+        );
+        expect(result.peer.sessionName, 'Pi');
+        expect(storage.saved, hasLength(1));
+      },
+    );
+
+    test(
       'pair_ok.room_id is persisted on the PeerRecord (plan 17 fix)',
       () async {
         final q1 = _Q();

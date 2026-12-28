@@ -854,6 +854,15 @@ class ListSessions extends ClientMessage {
   Map<String, dynamic> toJson() => {'type': 'list_sessions', 'id': id};
 }
 
+/// Ask the host for its Tailscale fallback relay URL.
+class GetTailscaleUrl extends ClientMessage {
+  final String id;
+  GetTailscaleUrl({required this.id});
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'get_tailscale_url', 'id': id};
+}
+
 class CommandInvoke extends ClientMessage {
   final String id;
   final String text;
@@ -906,6 +915,7 @@ sealed class ServerMessage {
       'folders_list_result' => FoldersListResult.fromJson(json),
       'commands_list' => CommandsList.fromJson(json),
       'sessions_list' => SessionsList.fromJson(json),
+      'tailscale_url' => TailscaleUrl.fromJson(json),
       // Plan/57 — interactive extension prompt (ask_user via pi-ask). Mirrors
       // the SDK's extension_ui_request RPC contract; optional `ask` envelope
       // carries pi-ask's full question so the app renders multi/preview/notes.
@@ -1595,6 +1605,19 @@ class SessionsList extends ServerMessage {
       sessions: list,
     );
   }
+}
+
+/// Host's Tailscale fallback relay URL (null when the host couldn't detect one,
+/// e.g. Tailscale isn't running on the Mac).
+class TailscaleUrl extends ServerMessage {
+  final String inReplyTo;
+  final String? url;
+  TailscaleUrl({required this.inReplyTo, this.url});
+
+  factory TailscaleUrl.fromJson(Map<String, dynamic> j) => TailscaleUrl(
+    inReplyTo: j['in_reply_to'] as String,
+    url: j['url'] as String?,
+  );
 }
 
 class Bye extends ServerMessage {

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:app/data/transport/relay_config.dart';
+
 // QR URI format:
 //   remotepi://pair?t=<base64url>&epk=<base64url>&n=<name>[&r=<url>][&rm=<roomId>]
 //
@@ -17,6 +19,8 @@ import 'dart:convert';
 //         "dest (peer, room) not found"). Optional; legacy QRs without
 //         `rm` make the app fall back to `'main'` during pair_request
 //         and rely on subscribe_rooms-based discovery afterwards.
+//   fb  — fallback relay URL (the Mac's Tailscale address) advertised by the
+//         host so the phone can reach it off the home LAN. Optional.
 
 class QrPairPayload {
   final String token;
@@ -30,6 +34,9 @@ class QrPairPayload {
   /// right Pi-WS. `null` for pre-plan-17 QRs — caller must fall back to
   /// `'main'` and discover the real room id via subscribe_rooms.
   final String? roomId;
+  /// Fallback relay URL from the QR's `fb` param (Mac Tailscale address).
+  /// Stored into `Preferences.fallbackRelayUrl` on successful pairing.
+  final String? fallbackRelayUrl;
 
   const QrPairPayload({
     required this.token,
@@ -37,6 +44,7 @@ class QrPairPayload {
     required this.sessionName,
     this.relayUrl,
     this.roomId,
+    this.fallbackRelayUrl,
   });
 
   static QrPairPayload? tryParse(String raw) {
@@ -48,6 +56,7 @@ class QrPairPayload {
       final r = uri.queryParameters['r']; // legacy/optional
       final n = uri.queryParameters['n'];
       final rm = uri.queryParameters['rm']; // plan 17 — Pi-side room
+      final fb = uri.queryParameters['fb']; // Tailscale fallback relay
       // r is no longer required — plan 14 dropped it from the canonical
       // contract. Legacy QRs continue to include it; we capture it for
       // mismatch detection but don't reject when absent.
@@ -62,6 +71,7 @@ class QrPairPayload {
         sessionName: n,
         relayUrl: (r != null && r.isNotEmpty) ? r : null,
         roomId: (rm != null && rm.isNotEmpty) ? rm : null,
+        fallbackRelayUrl: (fb != null && isValidRelayUrl(fb)) ? fb : null,
       );
     } catch (_) {
       return null;

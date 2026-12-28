@@ -117,6 +117,7 @@ class _RelaySection extends StatefulWidget {
 
 class _RelaySectionState extends State<_RelaySection> {
   late final TextEditingController _ctrl;
+  late final TextEditingController _fbCtrl;
   String? _error;
 
   @override
@@ -124,18 +125,23 @@ class _RelaySectionState extends State<_RelaySection> {
     super.initState();
     final vm = context.read<SettingsViewModel>();
     _ctrl = TextEditingController(text: vm.relayUrlOverride);
+    _fbCtrl = TextEditingController(text: vm.fallbackRelayUrlOverride);
   }
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _fbCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     final vm = context.read<SettingsViewModel>();
     final messenger = ScaffoldMessenger.of(context);
-    final err = await vm.saveRelayUrl(_ctrl.text);
+    final err = await vm.saveRelayUrls(
+      primary: _ctrl.text,
+      fallback: _fbCtrl.text,
+    );
     if (!mounted) return;
     setState(() => _error = err);
     if (err == null) {
@@ -143,6 +149,69 @@ class _RelaySectionState extends State<_RelaySection> {
         SnackBar(
           content: Text(
             'Relay updated',
+            style: TextStyle(fontFamily: kMonoFamily),
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Widget _field(
+    BuildContext context, {
+    required TextEditingController controller,
+    required String hint,
+    required String helper,
+  }) {
+    final colors = context.colors;
+    return TextField(
+      controller: controller,
+      style: context.typo.mono.copyWith(fontSize: 13, color: colors.text),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        hintStyle: context.typo.mono.copyWith(
+          color: colors.muted,
+          fontSize: 12,
+        ),
+        helperText: helper,
+        helperStyle: context.typo.mono.copyWith(
+          fontSize: 10,
+          color: colors.muted,
+        ),
+        errorText: _error,
+        errorStyle: context.typo.mono.copyWith(
+          fontSize: 10,
+          color: colors.error,
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 10,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: colors.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: colors.accent),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _detect() async {
+    final vm = context.read<SettingsViewModel>();
+    final messenger = ScaffoldMessenger.of(context);
+    final err = await vm.detectTailscaleUrl();
+    if (!mounted) return;
+    setState(() {
+      _error = err;
+      if (err == null) _fbCtrl.text = vm.fallbackRelayUrlOverride;
+    });
+    if (err == null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Tailscale fallback saved',
             style: TextStyle(fontFamily: kMonoFamily),
           ),
           duration: const Duration(seconds: 2),
@@ -164,40 +233,19 @@ class _RelaySectionState extends State<_RelaySection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
+              _field(
+                context,
                 controller: _ctrl,
-                style: context.typo.mono.copyWith(
-                  fontSize: 13,
-                  color: colors.text,
-                ),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'https://my-relay.example.com',
-                  hintStyle: context.typo.mono.copyWith(
-                    color: colors.muted,
-                    fontSize: 12,
-                  ),
-                  helperText: 'Current: ${vm.effectiveRelayUrl}',
-                  helperStyle: context.typo.mono.copyWith(
-                    fontSize: 10,
-                    color: colors.muted,
-                  ),
-                  errorText: _error,
-                  errorStyle: context.typo.mono.copyWith(
-                    fontSize: 10,
-                    color: colors.error,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 10,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: colors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide: BorderSide(color: colors.accent),
-                  ),
-                ),
+                hint: 'https://my-relay.example.com',
+                helper: 'Current: ${vm.effectiveRelayUrl}',
+              ),
+              const SizedBox(height: 10),
+              _field(
+                context,
+                controller: _fbCtrl,
+                hint: 'http://100.x.y.z:3000',
+                helper: 'Fallback (e.g. Mac Tailscale URL) — used when the '
+                    'primary is unreachable, leave empty to disable',
               ),
               const SizedBox(height: 10),
               Align(
@@ -220,6 +268,17 @@ class _RelaySectionState extends State<_RelaySection> {
                       ),
                       child: Text(
                         'Save',
+                        style: TextStyle(
+                          fontFamily: kMonoFamily,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    TextButton(
+                      onPressed: _detect,
+                      child: Text(
+                        'Detect from Mac',
                         style: TextStyle(
                           fontFamily: kMonoFamily,
                           fontSize: 13,

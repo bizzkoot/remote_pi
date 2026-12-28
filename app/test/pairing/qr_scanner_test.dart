@@ -86,5 +86,21 @@ void main() {
       expect(qr, isNotNull);
       expect(qr!.roomId, isNull);
     });
+
+    test('parses fb= fallback relay URL', () {
+      final raw = 'remotepi://pair?t=$goodToken&epk=$goodEpk&n=$sessionName&'
+          'fb=http%3A%2F%2F100.103.84.7%3A3000';
+      final qr = QrPairPayload.tryParse(raw);
+      expect(qr, isNotNull);
+      expect(qr!.fallbackRelayUrl, 'http://100.103.84.7:3000');
+    });
+
+    test('invalid fb= is ignored, valid QR still parses', () {
+      final raw = 'remotepi://pair?t=$goodToken&epk=$goodEpk&n=$sessionName&'
+          'fb=wss%3A%2F%2Fbad.example';
+      final qr = QrPairPayload.tryParse(raw);
+      expect(qr, isNotNull);
+      expect(qr!.fallbackRelayUrl, isNull);
+    });
   });
 }

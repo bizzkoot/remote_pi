@@ -74,6 +74,7 @@ class PairingViewModel extends ViewModel<PairingState> {
             storage: _storage,
             deviceName: _deviceName(),
             currentRelayUrl: resolveRelayUrl(_prefs),
+            alternativeRelayUrls: resolveRelayCandidates(_prefs),
           )
           .timeout(
             const Duration(seconds: 30),
@@ -90,6 +91,11 @@ class PairingViewModel extends ViewModel<PairingState> {
 
       _conn.adopt(channel, result.peer);
       _liveChannel = null;
+
+      // The Mac advertises its Tailscale URL in the QR (`fb`) so off-LAN
+      // reconnects work without typing the fallback in Settings.
+      final fb = qr.fallbackRelayUrl;
+      if (fb != null) await _prefs.setFallbackRelayUrl(fb);
 
       emit(PairingPaired(peer: result.peer, hostnameHint: result.hostnameHint));
     } on pair_flow.PairingError catch (e) {
