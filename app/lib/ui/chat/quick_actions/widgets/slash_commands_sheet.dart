@@ -195,6 +195,115 @@ class _SlashCommandsSheetBodyState extends State<SlashCommandsSheetBody> {
       );
       return;
     }
+    if (command.name == 'resume' && command.source == 'builtin') {
+      final vm = context.read<QuickActionsViewModel>();
+      final colors = context.colors;
+      final messenger = ScaffoldMessenger.of(context);
+      final rootNav = Navigator.of(context);
+      try {
+        final sessions = await vm.loadSessions();
+        if (!mounted) return;
+        rootNav.pop();
+        await showModalBottomSheet<void>(
+          context: rootNav.context,
+          backgroundColor: colors.bg,
+          barrierColor: Colors.black.withValues(alpha: 0.6),
+          isScrollControlled: true,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          ),
+          builder: (sheetCtx) => SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(sheetCtx).size.height * 0.6,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                    child: Row(
+                      children: [
+                        Icon(LucideIcons.history, color: colors.accent, size: 18),
+                        const SizedBox(width: 10),
+                        Text(
+                          'Resume session',
+                          style: TextStyle(
+                            fontFamily: kMonoFamily,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: colors.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Divider(color: colors.border, height: 1),
+                  if (sessions.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'No saved sessions found on this Mac.',
+                        style: TextStyle(
+                          fontFamily: kMonoFamily,
+                          fontSize: 12,
+                          color: colors.muted2,
+                        ),
+                      ),
+                    )
+                  else
+                    Flexible(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: sessions.length,
+                        separatorBuilder: (_, _) =>
+                            Divider(color: colors.border, height: 1),
+                        itemBuilder: (_, i) {
+                          final s = sessions[i];
+                          return ListTile(
+                            dense: true,
+                            title: Text(
+                              s.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: kMonoFamily,
+                                fontSize: 12,
+                                color: colors.text,
+                              ),
+                            ),
+                            subtitle: Text(
+                              s.path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: kMonoFamily,
+                                fontSize: 10,
+                                color: colors.muted,
+                              ),
+                            ),
+                            onTap: () {
+                              Navigator.of(sheetCtx).pop();
+                              unawaited(
+                                widget.chat.sendSlashCommand('/resume ${s.path}'),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      } catch (e) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not list sessions: $e')),
+        );
+      }
+      return;
+    }
     if (command.name == 'fork' && command.source == 'builtin') {
       final colors = context.colors;
       final state = widget.chat.state;

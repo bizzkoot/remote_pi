@@ -108,6 +108,7 @@ abstract class IActionsRepository extends Repository {
 
   /// Slash commands the host Pi can execute from an app user_message.
   Future<List<CommandInfo>> listCommands();
+  Future<List<SessionFileInfo>> listSessions();
 
   /// Stop + unregister the daemon session running at [cwd].
   Future<void> closeSession(String cwd);
@@ -213,6 +214,13 @@ class ActionsRepository extends Repository implements IActionsRepository {
         p.timeout.cancel();
         if (!p.completer.isCompleted) {
           p.completer.complete(commands);
+        }
+      case SessionsList(:final inReplyTo, :final sessions):
+        final p = _pending.remove(inReplyTo);
+        if (p == null) return;
+        p.timeout.cancel();
+        if (!p.completer.isCompleted) {
+          p.completer.complete(sessions);
         }
       default:
         // All other ServerMessages are owned by SessionRepository.
@@ -334,6 +342,14 @@ class ActionsRepository extends Repository implements IActionsRepository {
   Future<List<CommandInfo>> listCommands() async {
     final result = await _dispatch<List<CommandInfo>>(
       (id) => ListCommands(id: id),
+    );
+    return result;
+  }
+
+  @override
+  Future<List<SessionFileInfo>> listSessions() async {
+    final result = await _dispatch<List<SessionFileInfo>>(
+      (id) => ListSessions(id: id),
     );
     return result;
   }

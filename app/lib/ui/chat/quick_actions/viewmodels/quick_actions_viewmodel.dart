@@ -144,6 +144,16 @@ class QuickActionsViewModel extends ViewModel<QuickActionsState> {
     }
   }
 
+  /// Saved session JSONL files on the host for the `/resume` picker.
+  Future<List<SessionFileInfo>> loadSessions() async {
+    try {
+      return await _repo.listSessions();
+    } on ActionFailure catch (e) {
+      _errorController.add(e.message);
+      rethrow;
+    }
+  }
+
   // ---------------------------------------------------------------------------
 
   /// Plan/28 Wave D — react to a room-meta snapshot. Adopts the

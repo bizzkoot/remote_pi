@@ -259,16 +259,26 @@ class ConnectionManager extends Service {
   /// Active destination room (the Pi-side room id). 'main' = default.
   String get activeRoomId => _activeRoomId;
 
+  /// Reserved room id announced by `pi-supervisord` for host-level actions
+  /// (folder browse, start/close daemon, shutdown) when 0 Pi sessions are up.
+  static const supervisorRoomId = '__supervisor__';
+
   /// Room id that peer-scoped requests (folder browse, open session) must
-  /// travel on: the active room when it's live, else any live room of the
-  /// active peer. Null when the relay is down or the peer has no live room
-  /// — sending on an offline room's id is silently dropped by the relay.
+  /// travel on: the active room when it's live, else any live session room of
+  /// the active peer, else the supervisor control room when online. Null when
+  /// the relay is down or neither a session nor the supervisor is live.
   String? get requestRoomId {
     final epk = _activePeer?.remoteEpk;
     if (epk == null || _status is! StatusOnline) return null;
     final live = _liveRoomIds[toStandardB64(epk)];
     if (live == null || live.isEmpty) return null;
-    return live.contains(_activeRoomId) ? _activeRoomId : live.first;
+    if (live.contains(_activeRoomId) && _activeRoomId != supervisorRoomId) {
+      return _activeRoomId;
+    }
+    for (final id in live) {
+      if (id != supervisorRoomId) return id;
+    }
+    return live.contains(supervisorRoomId) ? supervisorRoomId : null;
   }
 
   /// Switch the destination room WITHOUT closing the current WS. The

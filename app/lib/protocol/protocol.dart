@@ -846,6 +846,14 @@ class ListCommands extends ClientMessage {
   Map<String, dynamic> toJson() => {'type': 'list_commands', 'id': id};
 }
 
+class ListSessions extends ClientMessage {
+  final String id;
+  ListSessions({required this.id});
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'list_sessions', 'id': id};
+}
+
 class CommandInvoke extends ClientMessage {
   final String id;
   final String text;
@@ -897,6 +905,7 @@ sealed class ServerMessage {
       'models_list' => ModelsList.fromJson(json),
       'folders_list_result' => FoldersListResult.fromJson(json),
       'commands_list' => CommandsList.fromJson(json),
+      'sessions_list' => SessionsList.fromJson(json),
       // Plan/57 — interactive extension prompt (ask_user via pi-ask). Mirrors
       // the SDK's extension_ui_request RPC contract; optional `ask` envelope
       // carries pi-ask's full question so the app renders multi/preview/notes.
@@ -1549,6 +1558,41 @@ class CommandsList extends ServerMessage {
     return CommandsList(
       inReplyTo: j['in_reply_to'] as String,
       commands: list,
+    );
+  }
+}
+
+class SessionFileInfo {
+  final String path;
+  final String title;
+  final int updatedAt;
+
+  const SessionFileInfo({
+    required this.path,
+    required this.title,
+    required this.updatedAt,
+  });
+
+  factory SessionFileInfo.fromJson(Map<String, dynamic> j) => SessionFileInfo(
+    path: j['path'] as String,
+    title: j['title'] as String? ?? (j['path'] as String),
+    updatedAt: (j['updated_at'] as num?)?.toInt() ?? 0,
+  );
+}
+
+class SessionsList extends ServerMessage {
+  final String inReplyTo;
+  final List<SessionFileInfo> sessions;
+
+  SessionsList({required this.inReplyTo, required this.sessions});
+
+  factory SessionsList.fromJson(Map<String, dynamic> j) {
+    final list = (j['sessions'] as List<dynamic>? ?? const <dynamic>[])
+        .map((e) => SessionFileInfo.fromJson(e as Map<String, dynamic>))
+        .toList();
+    return SessionsList(
+      inReplyTo: j['in_reply_to'] as String,
+      sessions: list,
     );
   }
 }
