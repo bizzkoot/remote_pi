@@ -37,6 +37,9 @@ sealed class ControlInbound {
         // or nested under `meta.working`; read both for forward-compat.
         final rawWorking =
             (j['working'] as bool?) ?? (metaJson?['working'] as bool?);
+        final rawContextPercent =
+            (j['context_percent'] as num?) ??
+            (metaJson?['context_percent'] as num?);
         return RoomAnnounced(
           peer: j['peer'] as String,
           roomId: j['room_id'] as String,
@@ -47,6 +50,7 @@ sealed class ControlInbound {
           thinking: rawThinking != null
               ? ThinkingLevel.fromWire(rawThinking)
               : null,
+          contextPercent: rawContextPercent?.round(),
           working: rawWorking,
         );
       }(),
@@ -73,6 +77,7 @@ sealed class ControlInbound {
           thinking: rawThinking != null
               ? ThinkingLevel.fromWire(rawThinking)
               : null,
+          contextPercent: (meta?['context_percent'] as num?)?.round(),
           // Plan/32 — `working` has no "clear to null" state (false IS the
           // cleared state), so a plain nullable bool models the patch:
           // null = absent (preserve current), true/false = set.

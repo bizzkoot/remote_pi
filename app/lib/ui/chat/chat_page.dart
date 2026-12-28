@@ -316,7 +316,7 @@ class ChatPage extends StatelessWidget {
     final meta = injector.get<IActionsRepository>().activeRoomMeta;
     final model = (meta.model?.isNotEmpty ?? false) ? meta.model : room?.model;
     final thinking = meta.thinking?.name;
-    final contextPercent = meta.contextPercent;
+    final contextPercent = meta.contextPercent ?? room?.contextPercent;
     final paired = peer.pairedAt.contains('T')
         ? peer.pairedAt.split('T').first
         : peer.pairedAt;
