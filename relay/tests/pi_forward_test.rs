@@ -68,7 +68,9 @@ fn test_room_meta() -> RoomMeta {
         name: None,
         cwd: None,
         model: None,
+        provider: None,
         thinking: None,
+        context_percent: None,
         working: false,
         started_at: 0,
     }

@@ -789,6 +789,7 @@ class ConnectionManager extends Service {
         :final cwd,
         :final startedAt,
         :final model,
+        :final provider,
         :final thinking,
         :final contextPercent,
         :final working,
@@ -805,6 +806,7 @@ class ConnectionManager extends Service {
         // the previously cached value (if any) survives until the
         // next genuine `room_meta_updated`.
         ThinkingLevel? preservedThinking;
+        String? preservedProvider;
         // Plan/32 — same preserve convention for `working`: a legacy
         // relay that omits it (null) keeps the cached value instead of
         // forcing the room back to idle.
@@ -813,6 +815,7 @@ class ConnectionManager extends Service {
         final existingIdx = list.indexWhere((r) => r.roomId == roomId);
         if (existingIdx >= 0) {
           preservedThinking = list[existingIdx].thinking;
+          preservedProvider = list[existingIdx].provider;
           preservedWorking = list[existingIdx].working;
           preservedContextPercent = list[existingIdx].contextPercent;
         }
@@ -825,6 +828,7 @@ class ConnectionManager extends Service {
           cwd: cwd,
           startedAt: startedAt,
           model: model,
+          provider: provider ?? preservedProvider,
           thinking: thinking ?? preservedThinking,
           contextPercent: contextPercent ?? preservedContextPercent,
           working: working ?? preservedWorking,
@@ -864,10 +868,12 @@ class ConnectionManager extends Service {
         :final peer,
         :final roomId,
         :final model,
+        :final provider,
         :final thinking,
         :final contextPercent,
         :final working,
         :final hasModel,
+        :final hasProvider,
         :final hasThinking,
       ):
         final key = toStandardB64(peer);
@@ -883,6 +889,7 @@ class ConnectionManager extends Service {
         // (overwrite with null). Without this, a thinking-only update
         // would clobber the previously cached model with null.
         final nextModel = hasModel ? model : current.model;
+        final nextProvider = hasProvider ? provider : current.provider;
         final nextThinking = hasThinking ? thinking : current.thinking;
         final nextContextPercent = contextPercent ?? current.contextPercent;
         // Plan/32 — `working` is nullable-as-absent: null preserves the
@@ -891,6 +898,7 @@ class ConnectionManager extends Service {
         // turn_start/turn_end broadcast to the Home dot for EVERY room.
         final nextWorking = working ?? current.working;
         if (current.model == nextModel &&
+            current.provider == nextProvider &&
             current.thinking == nextThinking &&
             current.contextPercent == nextContextPercent &&
             current.working == nextWorking) {
@@ -899,6 +907,7 @@ class ConnectionManager extends Service {
         if (current.working != nextWorking) workingChanged = true;
         list[idx] = current.copyWith(
           model: nextModel,
+          provider: nextProvider,
           thinking: nextThinking,
           contextPercent: nextContextPercent,
           working: nextWorking,
@@ -916,6 +925,7 @@ class ConnectionManager extends Service {
         for (final r in rooms) {
           final preservedName = _localNames[key]?[r.roomId] ?? r.name;
           final preservedModel = r.model ?? byId[r.roomId]?.model;
+          final preservedProvider = r.provider ?? byId[r.roomId]?.provider;
           // Plan/28 Wave D — same convention as model: keep the
           // previously-known thinking when the snapshot omits it.
           final preservedThinking = r.thinking ?? byId[r.roomId]?.thinking;
@@ -927,6 +937,7 @@ class ConnectionManager extends Service {
             cwd: r.cwd,
             startedAt: r.startedAt,
             model: preservedModel,
+            provider: preservedProvider,
             thinking: preservedThinking,
             contextPercent: preservedContextPercent,
             // Plan/32 — the snapshot is authoritative for live state:

@@ -14,6 +14,10 @@ pub struct RoomMeta {
     /// Active Claude model for this room (plano 18). None = not reported yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    /// Provider slug of the active model (e.g. `anthropic`). Opaque string
+    /// forwarded from the Pi extension; None = not reported yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
     /// Active thinking level for this room (plano 28). Opaque string from the
     /// Pi's perspective (e.g. `"high"`, `"medium"`, `"none"`) — the relay
     /// never interprets it. None = not reported yet.
@@ -43,6 +47,7 @@ pub struct RoomMeta {
 #[derive(Debug, Default, Clone)]
 pub struct RoomMetaPatch {
     pub model: Option<Option<String>>,
+    pub provider: Option<Option<String>>,
     pub thinking: Option<Option<String>>,
     pub context_percent: Option<Option<u8>>,
     /// `working` is a non-nullable bool, so the patch is a single `Option`:
@@ -57,6 +62,7 @@ impl RoomMetaPatch {
     /// `meta: {}`.
     pub fn is_empty(&self) -> bool {
         self.model.is_none()
+            && self.provider.is_none()
             && self.thinking.is_none()
             && self.context_percent.is_none()
             && self.working.is_none()

@@ -32,6 +32,8 @@ export interface RoomMeta {
   cwd: string;
   /** Active model name. Optional — pi-ext sends when available. */
   model?: string;
+  /** Provider slug of the active model (e.g. `anthropic`). Optional. */
+  provider?: string;
   /** Context-window usage percent (0..100). Optional. */
   context_percent?: number;
 }
@@ -40,7 +42,7 @@ export interface RoomMeta {
 export interface RoomMetaUpdateFrame {
   type: "room_meta_update";
   room_id: string;
-  meta: { model?: string; context_percent?: number };
+  meta: { model?: string; provider?: string; context_percent?: number };
 }
 
 export interface ConnectOptions {

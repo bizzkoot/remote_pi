@@ -315,6 +315,9 @@ class ChatPage extends StatelessWidget {
         : peer.remoteEpk.substring(0, 8);
     final meta = injector.get<IActionsRepository>().activeRoomMeta;
     final model = (meta.model?.isNotEmpty ?? false) ? meta.model : room?.model;
+    final provider = (meta.provider?.isNotEmpty ?? false)
+        ? meta.provider
+        : room?.provider;
     final thinking = meta.thinking?.name;
     final contextPercent = meta.contextPercent ?? room?.contextPercent;
     final paired = peer.pairedAt.contains('T')
@@ -346,6 +349,12 @@ class ChatPage extends StatelessWidget {
               _InfoRow(label: 'Path', value: room?.cwd ?? '—'),
               _InfoRow(label: 'Owner', value: owner),
               _InfoRow(label: 'Model', value: (model != null && model.isNotEmpty) ? model : '—'),
+              _InfoRow(
+                label: 'Provider',
+                value: (provider != null && provider.isNotEmpty)
+                    ? provider
+                    : '—',
+              ),
               _InfoRow(label: 'Thinking', value: (thinking != null && thinking.isNotEmpty) ? thinking : '—'),
               _InfoRow(
                 label: 'Context',

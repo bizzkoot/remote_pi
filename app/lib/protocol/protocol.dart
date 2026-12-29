@@ -47,6 +47,8 @@ sealed class ControlInbound {
           cwd: j['cwd'] as String?,
           startedAt: (j['started_at'] as num).toInt(),
           model: j['model'] as String?,
+          provider:
+              (j['provider'] as String?) ?? (metaJson?['provider'] as String?),
           thinking: rawThinking != null
               ? ThinkingLevel.fromWire(rawThinking)
               : null,
@@ -68,12 +70,14 @@ sealed class ControlInbound {
       'room_meta_updated' => () {
         final meta = j['meta'] as Map<String, dynamic>?;
         final hasModel = meta?.containsKey('model') ?? false;
+        final hasProvider = meta?.containsKey('provider') ?? false;
         final hasThinking = meta?.containsKey('thinking') ?? false;
         final rawThinking = meta?['thinking'] as String?;
         return RoomMetaUpdated(
           peer: j['peer'] as String,
           roomId: j['room_id'] as String,
           model: meta?['model'] as String?,
+          provider: meta?['provider'] as String?,
           thinking: rawThinking != null
               ? ThinkingLevel.fromWire(rawThinking)
               : null,
@@ -83,6 +87,7 @@ sealed class ControlInbound {
           // null = absent (preserve current), true/false = set.
           working: meta?['working'] as bool?,
           hasModel: hasModel,
+          hasProvider: hasProvider,
           hasThinking: hasThinking,
         );
       }(),
@@ -185,6 +190,10 @@ class RoomInfo {
   /// the app falls back to `last paired` in the subtitle.
   final String? model;
 
+  /// Provider slug of the active model (e.g. `anthropic`). Optional —
+  /// Pi-ext may omit it on older builds.
+  final String? provider;
+
   /// Plan/28 Wave D — current thinking level the Pi-extension session
   /// is running with. Optional; Pi-ext may omit when it cannot resolve
   /// it from the SDK, and legacy Pis don't publish this field at all.
@@ -208,6 +217,7 @@ class RoomInfo {
     this.name,
     this.cwd,
     this.model,
+    this.provider,
     this.thinking,
     this.contextPercent,
     this.working = false,
@@ -221,6 +231,7 @@ class RoomInfo {
       cwd: j['cwd'] as String?,
       startedAt: (j['started_at'] as num).toInt(),
       model: j['model'] as String?,
+      provider: j['provider'] as String?,
       thinking: rawThinking != null
           ? ThinkingLevel.fromWire(rawThinking)
           : null,
@@ -235,6 +246,7 @@ class RoomInfo {
     'cwd': cwd,
     'started_at': startedAt,
     'model': model,
+    if (provider != null) 'provider': provider,
     if (thinking != null) 'thinking': thinking!.wire,
     if (contextPercent != null) 'context_percent': contextPercent,
     'working': working,
@@ -245,6 +257,7 @@ class RoomInfo {
     String? cwd,
     int? startedAt,
     Object? model = _kRoomInfoUnset,
+    Object? provider = _kRoomInfoUnset,
     Object? thinking = _kRoomInfoUnset,
     Object? contextPercent = _kRoomInfoUnset,
     bool? working,
@@ -254,6 +267,9 @@ class RoomInfo {
     cwd: cwd ?? this.cwd,
     startedAt: startedAt ?? this.startedAt,
     model: identical(model, _kRoomInfoUnset) ? this.model : model as String?,
+    provider: identical(provider, _kRoomInfoUnset)
+        ? this.provider
+        : provider as String?,
     thinking: identical(thinking, _kRoomInfoUnset)
         ? this.thinking
         : thinking as ThinkingLevel?,
@@ -271,12 +287,13 @@ class RoomInfo {
       other.cwd == cwd &&
       other.startedAt == startedAt &&
       other.model == model &&
+      other.provider == provider &&
       other.thinking == thinking &&
       other.working == working;
 
   @override
   int get hashCode =>
-      Object.hash(roomId, name, cwd, startedAt, model, thinking, working);
+      Object.hash(roomId, name, cwd, startedAt, model, provider, thinking, working);
 }
 
 class RoomAnnounced extends ControlInbound {
@@ -288,6 +305,9 @@ class RoomAnnounced extends ControlInbound {
 
   /// Plan 18 — display model the Pi-extension is running with.
   final String? model;
+
+  /// Provider slug of the active model (e.g. `anthropic`).
+  final String? provider;
 
   /// Plan/28 Wave D — current thinking level the Pi seeds at
   /// session start. Parsed from `meta.thinking` or top-level
@@ -308,6 +328,7 @@ class RoomAnnounced extends ControlInbound {
     this.name,
     this.cwd,
     this.model,
+    this.provider,
     this.thinking,
     this.contextPercent,
     this.working,
@@ -340,6 +361,9 @@ class RoomMetaUpdated extends ControlInbound {
   final String roomId;
   final String? model;
 
+  /// Provider slug of the active model (e.g. `anthropic`).
+  final String? provider;
+
   /// Plan/28 Wave D — current thinking level, parsed from
   /// `meta.thinking`. Null when the Pi only published a model change.
   /// The app treats both fields as independently optional so an update
@@ -361,6 +385,9 @@ class RoomMetaUpdated extends ControlInbound {
   /// presence-of-key boolean instead.
   final bool hasModel;
 
+  /// Same convention for `provider`.
+  final bool hasProvider;
+
   /// Plan/28 Wave D — same convention for `thinking`.
   final bool hasThinking;
 
@@ -373,10 +400,12 @@ class RoomMetaUpdated extends ControlInbound {
     required this.peer,
     required this.roomId,
     this.model,
+    this.provider,
     this.thinking,
     this.contextPercent,
     this.working,
     this.hasModel = true,
+    this.hasProvider = true,
     this.hasThinking = true,
   });
 }

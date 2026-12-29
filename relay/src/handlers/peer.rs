@@ -102,6 +102,10 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             .and_then(|m| m.get("model"))
             .and_then(|v| v.as_str())
             .map(String::from);
+        let provider = room_meta_val
+            .and_then(|m| m.get("provider"))
+            .and_then(|v| v.as_str())
+            .map(String::from);
         let thinking = room_meta_val
             .and_then(|m| m.get("thinking"))
             .and_then(|v| v.as_str())
@@ -123,6 +127,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
             name,
             cwd,
             model,
+            provider,
             thinking,
             context_percent,
             working,
@@ -282,6 +287,9 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                     let model_patch = meta_obj
                                         .and_then(|m| m.get("model"))
                                         .map(|v| v.as_str().map(String::from));
+                                    let provider_patch = meta_obj
+                                        .and_then(|m| m.get("provider"))
+                                        .map(|v| v.as_str().map(String::from));
                                     let thinking_patch = meta_obj
                                         .and_then(|m| m.get("thinking"))
                                         .map(|v| v.as_str().map(String::from));
@@ -293,6 +301,7 @@ async fn handle_peer(socket: WebSocket, peer_addr: SocketAddr, state: AppState) 
                                         .and_then(|v| v.as_bool());
                                     let patch = RoomMetaPatch {
                                         model: model_patch,
+                                        provider: provider_patch,
                                         thinking: thinking_patch,
                                         context_percent: context_percent_patch,
                                         working: working_patch,

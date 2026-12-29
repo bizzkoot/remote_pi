@@ -238,8 +238,9 @@ let _myRoomId: string | null = null;   // this Pi's room id (derived from cwd)
 // open instead of starting null. The SDK fires `thinking_level_select`
 // on every change (initial load + user toggle), mirrored to room_meta
 // the same way model is — apps subscribe to one channel for both.
-let _myRoomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel; context_percent?: number; working?: boolean } | null = null;
+let _myRoomMeta: { name: string; cwd: string; model?: string; provider?: string; thinking?: ThinkingLevel; context_percent?: number; working?: boolean } | null = null;
 let _currentModel: string | undefined = undefined;  // last-known model name
+let _currentProvider: string | undefined = undefined;  // last-known model provider slug
 let _currentThinking: ThinkingLevel | undefined = undefined;  // last-known thinking level
 
 // ── Agent-network session (plano 19) ──────────────────────────────────────────
@@ -314,11 +315,14 @@ function _currentModelName(): string | undefined {
  * explicit set/cycle (never on settings load), so default-model daemons would
  * otherwise never surface their model.
  */
-function _setCurrentModel(name: string): void {
+function _setCurrentModel(name: string, provider?: string): void {
   _currentModel = name;
-  if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, model: name };
+  if (provider) _currentProvider = provider;
+  const patch: { model: string; provider?: string } = { model: name };
+  if (provider) patch.provider = provider;
+  if (_myRoomMeta) _myRoomMeta = { ..._myRoomMeta, ...patch };
   if (_relay && _myRoomId) {
-    _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: { model: name } });
+    _relay.sendControl({ type: "room_meta_update", room_id: _myRoomId, meta: patch });
   }
 }
 
@@ -1247,6 +1251,7 @@ export function _setSessionStartedAtForTest(ts: number | null): void {
 /** Test-only: reset the cached model name (between tests). */
 export function _setCurrentModelForTest(name: string | undefined): void {
   _currentModel = name;
+  _currentProvider = undefined;
 }
 
 /** Test-only: read the active turn id used for plain `cancel` routing. */
@@ -2381,13 +2386,13 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // friendly name and broadcast a room_meta_update so the relay can fan it
   // out to subscribed apps without needing a new pair.
   pi.on("model_select", (event) => {
-    const m = event?.model as { name?: string; id?: string } | undefined;
+    const m = event?.model as { name?: string; id?: string; provider?: string } | undefined;
     const modelName = m?.name ?? m?.id;
     if (!modelName) return;
     // Cache + fan out. Keeps the cached room_meta fresh so a future reconnect
     // carries the current model in its hello, and pushes a room_meta_update to
     // apps already subscribed.
-    _setCurrentModel(modelName);
+    _setCurrentModel(modelName, m?.provider);
   });
 
   // Plan/28 Wave D.1: mirror model's room_meta_update path for thinking
@@ -2527,9 +2532,9 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
     // whose model only materialises at turn 1 still reports it to the app.
     if (!_currentModel) {
       try {
-        const m = (ctx as Partial<ExtensionContext> & { getModel?: () => { name?: string; id?: string } | undefined }).getModel?.();
+        const m = (ctx as Partial<ExtensionContext> & { getModel?: () => { name?: string; id?: string; provider?: string } | undefined }).getModel?.();
         const name = m?.name ?? m?.id;
-        if (name) _setCurrentModel(name);
+        if (name) _setCurrentModel(name, m?.provider);
       } catch { /* defensive — never block a turn on a model lookup */ }
     }
     // Plan/32 Part B: publish working=true as room_meta (raw, no debounce —
@@ -3262,8 +3267,8 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
   if (!_currentModel) {
     try {
       const c = ctx as Partial<ExtensionContext> & {
-        model?: { name?: string; id?: string };
-        getModel?: () => { name?: string; id?: string } | undefined;
+        model?: { name?: string; id?: string; provider?: string };
+        getModel?: () => { name?: string; id?: string; provider?: string } | undefined;
       };
       // Prefer the live getModel() / ctx.model — populated for an interactive
       // Pi. For a HEADLESS DAEMON both are undefined at connect: the SDK only
@@ -3276,6 +3281,7 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
       const live = c.getModel?.() ?? c.model;
       if (live) {
         _currentModel = live.name ?? live.id ?? undefined;
+        _currentProvider = live.provider ?? undefined;
       } else {
         const sm = SettingsManager.create(cwd);
         const provider = sm.getDefaultProvider();
@@ -3286,6 +3292,7 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
                 .find(provider, modelId)
             : undefined;
           _currentModel = found?.name ?? modelId;
+          _currentProvider = found?.provider ?? provider ?? undefined;
         }
       }
     } catch { /* defensive — never block start on a model lookup */ }
@@ -3300,9 +3307,10 @@ async function _cmdStart(ctx: Pick<ExtensionContext, "ui" | "cwd">): Promise<voi
     _currentThinking = _pi?.getThinkingLevel() as ThinkingLevel | undefined;
   } catch { /* defensive — never block /remote-pi start on this */ }
 
-  const roomMeta: { name: string; cwd: string; model?: string; thinking?: ThinkingLevel } = { name: sessionName, cwd };
+  const roomMeta: { name: string; cwd: string; model?: string; provider?: string; thinking?: ThinkingLevel } = { name: sessionName, cwd };
   const modelName = _currentModelName();
   if (modelName) roomMeta.model = modelName;
+  if (_currentProvider) roomMeta.provider = _currentProvider;
   if (_currentThinking) roomMeta.thinking = _currentThinking;
   // Persist so _attemptReconnect can replay the same hello payload — without
   // this, reconnect issues a bare hello and the relay creates a "default room"

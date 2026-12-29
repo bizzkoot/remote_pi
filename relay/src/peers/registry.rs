@@ -287,7 +287,7 @@ impl PeerRegistry {
         room_id: &str,
         patch: RoomMetaPatch,
     ) -> bool {
-        let (current_model, current_thinking, current_context_percent, current_working) = {
+        let (current_model, current_provider, current_thinking, current_context_percent, current_working) = {
             let mut lock = self.senders.lock().unwrap();
             let key = (peer_id.to_string(), room_id.to_string());
             match lock.get_mut(&key) {
@@ -295,6 +295,9 @@ impl PeerRegistry {
                     for (_, meta, _) in v.iter_mut() {
                         if let Some(ref m) = patch.model {
                             meta.model = m.clone();
+                        }
+                        if let Some(ref p) = patch.provider {
+                            meta.provider = p.clone();
                         }
                         if let Some(ref t) = patch.thinking {
                             meta.thinking = t.clone();
@@ -311,6 +314,7 @@ impl PeerRegistry {
                     let head = v.first().expect("v is non-empty");
                     (
                         head.1.model.clone(),
+                        head.1.provider.clone(),
                         head.1.thinking.clone(),
                         head.1.context_percent,
                         head.1.working,
@@ -330,6 +334,9 @@ impl PeerRegistry {
             let mut meta_obj = serde_json::Map::new();
             if let Some(m) = &current_model {
                 meta_obj.insert("model".to_string(), serde_json::Value::String(m.clone()));
+            }
+            if let Some(p) = &current_provider {
+                meta_obj.insert("provider".to_string(), serde_json::Value::String(p.clone()));
             }
             if let Some(t) = &current_thinking {
                 meta_obj.insert("thinking".to_string(), serde_json::Value::String(t.clone()));
@@ -408,7 +415,9 @@ mod tests {
             name: None,
             cwd: None,
             model: None,
+            provider: None,
             thinking: None,
+            context_percent: None,
             working: false,
             started_at: 0,
         }

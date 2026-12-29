@@ -55,6 +55,8 @@ class ActiveRoomMeta {
   /// Display model name from `meta.model` (e.g. "Claude Opus 4.7").
   /// `null` until the Pi publishes it (or while disconnected).
   final String? model;
+  /// Provider slug of the active model (e.g. `anthropic`).
+  final String? provider;
   /// Current thinking level from `meta.thinking`. Forward-compat — the
   /// relay does not yet flatten this field, so until the relay update
   /// ships this is always `null` in production. Kept on the API
@@ -67,6 +69,7 @@ class ActiveRoomMeta {
     this.peerEpk,
     this.roomId = 'main',
     this.model,
+    this.provider,
     this.thinking,
     this.contextPercent,
   });
@@ -77,12 +80,13 @@ class ActiveRoomMeta {
       other.peerEpk == peerEpk &&
       other.roomId == roomId &&
       other.model == model &&
+      other.provider == provider &&
       other.thinking == thinking &&
       other.contextPercent == contextPercent;
 
   @override
   int get hashCode =>
-      Object.hash(peerEpk, roomId, model, thinking, contextPercent);
+      Object.hash(peerEpk, roomId, model, provider, thinking, contextPercent);
 }
 
 /// Typed failure thrown by [ActionsRepository] when an action cannot
@@ -274,6 +278,7 @@ class ActionsRepository extends Repository implements IActionsRepository {
       peerEpk: epk,
       roomId: roomId,
       model: active?.model,
+      provider: active?.provider,
       thinking: active?.thinking,
       contextPercent: active?.contextPercent,
     );
