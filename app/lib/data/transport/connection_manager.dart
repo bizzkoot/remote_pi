@@ -166,6 +166,9 @@ class ConnectionManager extends Service {
   Timer? _presenceEmitTimer;
   Timer? _roomsEmitTimer;
   final Duration _emitDebounce;
+  /// An in-flight connect attempt older than this is treated as stale on app
+  /// resume (its timeout timer may have been frozen in the background).
+  final Duration staleAttemptAfter;
   StreamSubscription<void>? _networkSub;
 
   ConnectionManager({
@@ -175,6 +178,7 @@ class ConnectionManager extends Service {
     this.connectTimeout = const Duration(seconds: 15),
     Duration watchdogInterval = const Duration(seconds: 15),
     Stream<void>? networkChanges,
+    this.staleAttemptAfter = const Duration(seconds: 2),
   }) : _factory = factory,
        _storage = storage,
        _emitDebounce = emitDebounce {
@@ -389,6 +393,15 @@ class ConnectionManager extends Service {
     }
   }
 
+  /// One-shot presence + rooms snapshot request. Used as the recovery probe
+  /// while a room is locally marked offline (see `_startPing`).
+  void _requestSnapshot() {
+    final link = _controlLink;
+    if (link == null || _subscribedEpks.isEmpty) return;
+    link.sendControl(presenceCheckFrame(_subscribedEpks));
+    link.sendControl(roomsCheckFrame(_subscribedEpks));
+  }
+
   /// One-shot snapshot request without changing the subscription.
   void refreshPresence([List<String>? epks]) {
     final link = _controlLink;
@@ -487,7 +500,21 @@ class ConnectionManager extends Service {
   /// report StatusOnline; reconnect eagerly instead of waiting for ping/pong
   /// detection (20s × 2) plus up to 30s retry backoff.
   Future<void> onAppResumed() async {
-    if (_activePeer == null || _connectInFlight) return;
+    if (_activePeer == null) return;
+    // A backgrounded attempt can still look "in flight" while its timeout timer
+    // was frozen — the watchdog only abandons it after connectTimeout + 5s, so
+    // resume would stay offline that long. Treat an old attempt as dead: cancel
+    // it and connect fresh. A genuinely fresh attempt is still left alone.
+    final started = _connectStartedAt;
+    final stale = _connectInFlight &&
+        started != null &&
+        DateTime.now().difference(started) > staleAttemptAfter;
+    if (_connectInFlight && !stale) return;
+    if (stale) {
+      _connectCancel?.cancel();
+      _connectInFlight = false;
+      _connectStartedAt = null;
+    }
     await forceReconnect();
   }
 
@@ -564,7 +591,14 @@ class ConnectionManager extends Service {
     _controlSub?.cancel();
     _controlSub = null;
     if (_status is StatusOnline) {
-      await (_status as StatusOnline).channel.close();
+      // Bound the close: a half-dead WS can take seconds to finish the close
+      // handshake (dart:io waits up to 5 s) and would stall the reconnect that
+      // follows this teardown.
+      // ignore: discarded_futures
+      await (_status as StatusOnline)
+          .channel
+          .close()
+          .timeout(const Duration(milliseconds: 800), onTimeout: () {});
     }
     if (emitNoPeer) {
       _activePeer = null;
@@ -661,7 +695,9 @@ class ConnectionManager extends Service {
         return;
       }
       if (token.isCancelled) {
-        await ch.close();
+        // Same bound as _teardownActive: never let a dead socket's close stall.
+        // ignore: discarded_futures
+        await ch.close().timeout(const Duration(milliseconds: 800), onTimeout: () {});
         return;
       }
       _missedPings = 0;
@@ -1312,6 +1348,12 @@ class ConnectionManager extends Service {
         // _watchChannel, and `room_announced` repopulates
         // _liveRoomIds → tile + AppBar flip back to green
         // automatically.
+      }
+      if (_missedPings >= 3) {
+        // Recovery must not depend on the relay's `room_announced` push: the
+        // relay suppresses it while it still holds a stale conn for that room,
+        // so a locally-offline room would stay grey until a manual refresh.
+        _requestSnapshot();
       }
       try {
         final id = _newId();

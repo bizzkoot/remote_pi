@@ -1069,6 +1069,13 @@ void main() {
 // frames and inspect outbound `subscribe_presence`/`presence_check`.
 // ---------------------------------------------------------------------------
 
+/// A channel whose `close()` never completes — models a half-dead WS whose
+/// close handshake hangs.
+class _HangingCloseChannel extends _ControllableChannel {
+  @override
+  Future<void> close() => Completer<void>().future;
+}
+
 class _ControllableChannel implements IChannel, IControlLink {
   final _ctrl = StreamController<ServerMessage>.broadcast();
   final _controlCtrl = StreamController<ControlInbound>.broadcast();
@@ -1630,6 +1637,58 @@ void _registerRoomsTests() {
 
       gate.complete(_ControllableChannel());
       await Future<void>.delayed(const Duration(milliseconds: 10));
+      cm.dispose();
+    });
+
+    test('onAppResumed cancels a stale in-flight attempt and connects fresh',
+        () async {
+      final gate = Completer<IChannel>();
+      final ch2 = _ControllableChannel();
+      var calls = 0;
+      final cm = ConnectionManager(
+        factory: (_, _) {
+          calls++;
+          return calls == 1 ? gate.future : Future.value(ch2);
+        },
+        storage: _FakeStorage([_fakePeer()]),
+        emitDebounce: Duration.zero,
+        staleAttemptAfter: const Duration(milliseconds: 10),
+      );
+      // ignore: unawaited_futures
+      cm.connectTo(_fakePeer());
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(calls, 1);
+
+      await cm.onAppResumed();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(calls, 2, reason: 'stale attempt cancelled, fresh one started');
+      expect(cm.status, isA<StatusOnline>());
+      expect((cm.status as StatusOnline).channel, same(ch2));
+
+      cm.dispose();
+    });
+
+    test('forceReconnect is not blocked by a channel whose close hangs',
+        () async {
+      final ch1 = _HangingCloseChannel();
+      final ch2 = _ControllableChannel();
+      var idx = 0;
+      final cm = ConnectionManager(
+        factory: (_, _) async => idx++ == 0 ? ch1 : ch2,
+        storage: _FakeStorage([_fakePeer()]),
+        emitDebounce: Duration.zero,
+      );
+      await cm.connectTo(_fakePeer());
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(cm.status, isA<StatusOnline>());
+
+      await cm.forceReconnect();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(cm.status, isA<StatusOnline>());
+      expect((cm.status as StatusOnline).channel, same(ch2));
+
       cm.dispose();
     });
 
