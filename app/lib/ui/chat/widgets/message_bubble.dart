@@ -164,6 +164,12 @@ class CompactionBubble extends StatelessWidget {
                         color: colors.muted,
                       ),
                     ),
+                  if (summary.isNotEmpty)
+                    CopyIconButton(
+                      key: const Key('summary-copy'),
+                      text: summary,
+                      tooltip: 'Copy summary',
+                    ),
                 ],
               ),
               if (summary.isNotEmpty) ...[
@@ -198,10 +204,24 @@ class AssistantBubble extends StatelessWidget {
     // Plan/32b — agent output is rendered as Markdown (GFM + code blocks),
     // spanning the FULL content width (the message list already pads 16px on
     // each side) — unlike the user's right-aligned chat bubble, which stays
-    // capped. Selectable so prose/code can be copied.
+    // capped. Selectable so prose/code can be copied; the copy icon grabs
+    // the whole reply as raw Markdown.
     return SizedBox(
       width: double.infinity,
-      child: AgentMarkdown(message.text, selectable: true),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AgentMarkdown(message.text, selectable: true),
+          Align(
+            alignment: Alignment.centerRight,
+            child: CopyIconButton(
+              key: ValueKey('message-copy-${message.id}'),
+              text: message.text,
+              tooltip: 'Copy message as Markdown',
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

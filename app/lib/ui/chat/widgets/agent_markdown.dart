@@ -126,7 +126,11 @@ class _CodeBlock extends StatelessWidget {
                     ),
                   ),
                 ),
-                _CopyButton(code: code),
+                CopyIconButton(
+                  key: const Key('code-copy'),
+                  text: code,
+                  tooltip: 'Copy code',
+                ),
               ],
             ),
           ),
@@ -144,16 +148,21 @@ class _CodeBlock extends StatelessWidget {
   }
 }
 
-class _CopyButton extends StatefulWidget {
-  const _CopyButton({required this.code});
+class CopyIconButton extends StatefulWidget {
+  const CopyIconButton({
+    super.key,
+    required this.text,
+    required this.tooltip,
+  });
 
-  final String code;
+  final String text;
+  final String tooltip;
 
   @override
-  State<_CopyButton> createState() => _CopyButtonState();
+  State<CopyIconButton> createState() => _CopyIconButtonState();
 }
 
-class _CopyButtonState extends State<_CopyButton> {
+class _CopyIconButtonState extends State<CopyIconButton> {
   bool _copied = false;
   Timer? _reset;
 
@@ -164,7 +173,7 @@ class _CopyButtonState extends State<_CopyButton> {
   }
 
   Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: widget.code));
+    await Clipboard.setData(ClipboardData(text: widget.text));
     if (!mounted) return;
     setState(() => _copied = true);
     _reset?.cancel();
@@ -177,12 +186,11 @@ class _CopyButtonState extends State<_CopyButton> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return IconButton(
-      key: const Key('code-copy'),
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
       iconSize: 15,
       splashRadius: 16,
-      tooltip: 'Copy code',
+      tooltip: widget.tooltip,
       onPressed: _copy,
       icon: Icon(
         _copied ? LucideIcons.check : LucideIcons.copy,

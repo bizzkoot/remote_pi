@@ -4,6 +4,7 @@
 import 'package:app/domain/session_state.dart';
 import 'package:app/ui/chat/widgets/message_bubble.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -37,5 +38,35 @@ void main() {
     expect(find.text('Context compacted'), findsOneWidget);
     expect(find.text('done'), findsOneWidget);
     expect(find.textContaining('tokens'), findsNothing);
+  });
+
+  testWidgets('copy icon copies the summary markdown', (tester) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    await pump(
+      tester,
+      const CompactionMsg(
+        id: 'c3',
+        summary: '## Recap\n- point **one**',
+      ),
+    );
+    await tester.tap(find.byKey(const Key('summary-copy')));
+    await tester.pump();
+
+    expect(calls, isNotEmpty, reason: 'Clipboard.setData was invoked');
+    expect((calls.first.arguments as Map)['text'], '## Recap\n- point **one**');
   });
 }

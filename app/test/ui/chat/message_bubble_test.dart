@@ -5,6 +5,7 @@ import 'package:app/domain/session_state.dart';
 import 'package:app/ui/chat/widgets/agent_markdown.dart';
 import 'package:app/ui/chat/widgets/message_bubble.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -48,6 +49,39 @@ void main() {
     await tester.pump();
     // AgentMarkdown wraps the reply in a SelectionArea when selectable.
     expect(find.byType(SelectionArea), findsOneWidget);
+  });
+
+  testWidgets('AssistantBubble copy icon copies the raw Markdown message', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+
+    const md = '## Summary\n- **done**';
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: AssistantBubble(AssistantMsg(id: 'a1', text: md)),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('message-copy-a1')));
+    await tester.pump();
+
+    expect(calls, isNotEmpty, reason: 'Clipboard.setData was invoked');
+    expect((calls.first.arguments as Map)['text'], md);
   });
 
   testWidgets('UserBubble text is selectable (copyable)', (tester) async {
