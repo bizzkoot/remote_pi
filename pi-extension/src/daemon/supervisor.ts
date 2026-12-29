@@ -30,6 +30,7 @@ import {
 } from "./cron_registry.js";
 import { appendCronLog, readCronLog, type CronResult } from "./cron_log.js";
 import { SupervisorRelayBridge } from "./relay_bridge.js";
+import { remotePiRoot } from "../paths.js";
 
 /**
  * Central process that owns the daemon fleet (plan/26).
@@ -59,7 +60,7 @@ const SUPERVISOR_SOCK_NAME = "supervisor.sock";
 const RESTART_BACKOFFS_MS = [1_000, 5_000, 30_000, 5 * 60_000];
 
 function supervisorSockPath(): string {
-  const root = process.env["REMOTE_PI_HOME"] || homedir();
+  const root = remotePiRoot();
   // POSIX → ~/.pi/remote/supervisor.sock; Windows → per-user named pipe (plan/40).
   return ipcAddress("supervisor", join(root, ".pi", "remote", SUPERVISOR_SOCK_NAME));
 }

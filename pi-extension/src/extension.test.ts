@@ -4965,9 +4965,63 @@ describe("session_start auto-init skips relay in print/-p mode (#44)", () => {
     const onSessionStart = captureEventHandler("session_start");
     _resetAutoInitedForTest();
     onSessionStart({ type: "session_start" }, makeMockCtx("/home/user/projects/rp-interactive"));
-    await new Promise<void>((r) => setTimeout(r, 20));
+    // Wait on the async init instead of a fixed sleep: under a full-suite run
+    // the cwd-lock probe can outlast 20ms.
+    await vi.waitFor(() => expect(_hasMeshNodeForTest()).toBe(true), { timeout: 5_000 });
+  });
+});
 
-    expect(_hasMeshNodeForTest()).toBe(true);
+// ── subagent children never join the mesh/relay ──────────────────────────────
+describe("pi-subagents child sessions stay out of the app", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    relayRef.current = null;
+    relayInstances.length = 0;
+    _defaultConnectImpl = async () => undefined;
+    _setDisposedForTest(false);
+    _resetAutoInitedForTest();
+    _resetCwdLockForTest();
+    const stop = captureHandler("remote-pi stop");
+    await stop("", makeMockCtx());
+    _resetAutoInitedForTest();
+    process.env["PI_SUBAGENT_CHILD"] = "1";
+  });
+
+  afterEach(() => {
+    delete process.env["PI_SUBAGENT_CHILD"];
+    delete process.env["REMOTE_PI_DIRECT_CONFIG"];
+    _resetCwdLockForTest();
+  });
+
+  test("session_start does NOT auto-init a subagent child", async () => {
+    process.env["REMOTE_PI_DIRECT_CONFIG"] = JSON.stringify({
+      agent_name: "SubagentChild",
+      auto_start_relay: true,
+    });
+    const onSessionStart = captureEventHandler("session_start");
+    onSessionStart({ type: "session_start" }, makeMockCtx("/home/user/projects/rp-subagent"));
+    await new Promise<void>((r) => setTimeout(r, 50));
+
+    expect(_hasMeshNodeForTest()).toBe(false);
+    expect(_getLockedNameForTest()).toBeNull();
+    expect(relayInstances).toHaveLength(0);
+  });
+
+  test("explicit /remote-pi inside a subagent warns and stays idle", async () => {
+    process.env["REMOTE_PI_DIRECT_CONFIG"] = JSON.stringify({
+      agent_name: "SubagentChild",
+      auto_start_relay: true,
+    });
+    const root = captureHandler("remote-pi");
+    const ctx = makeMockCtx("/home/user/projects/rp-subagent-2");
+    await root("", ctx);
+
+    expect(_hasMeshNodeForTest()).toBe(false);
+    expect(_getLockedNameForTest()).toBeNull();
+    expect(ctx.ui.notify).toHaveBeenCalledWith(
+      expect.stringContaining("subagent session"),
+      "warning",
+    );
   });
 });
 
@@ -5016,7 +5070,7 @@ describe("relay reconnect", () => {
       });
       const root = captureHandler("remote-pi");
       rootPromise = root("", makeMockCtx(cwd));
-      await vi.waitFor(() => expect(connectSpy).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(connectSpy).toHaveBeenCalledTimes(1), { timeout: 5_000 });
       const candidate = connectSpy.mock.instances[0]!;
       candidateCloseSpy = vi.spyOn(candidate, "close").mockResolvedValue(undefined);
       expect(_hasMeshNodeForTest()).toBe(false);

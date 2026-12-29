@@ -163,13 +163,25 @@ describe("FileServer", () => {
   });
 
   test("ack timeout → io_error e nenhum frame depois", async () => {
-    vi.useFakeTimers();
+    // Fake ONLY the timeout: a faked setImmediate/hrtime would also stall the
+    // real fs read, and the ack timer could fire before the first chunk lands.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const body = Buffer.alloc(1000, 3);
     writeFileSync(join(cwd, "stall.bin"), body);
 
     const { server, frames } = makeServer(300, 1_000);
     await server.handleRequest({ id: "fq-t", path: "stall.bin" });
+    // Let the real fs read land before advancing the FAKE clock; otherwise the
+    // ack timeout can fire first under load and the chunk never gets sent.
+    for (let i = 0; i < 500 && !frames.some((f) => f.type === "file_chunk"); i++) {
+      await new Promise((r) => setImmediate(r));
+    }
     await vi.advanceTimersByTimeAsync(1_500);
+    // The timer callback fails async (awaits handle.close()), which the fake
+    // clock doesn't drive — wait for the real I/O to emit the frame.
+    for (let i = 0; i < 500 && frames[frames.length - 1]?.type !== "file_error"; i++) {
+      await new Promise((r) => setImmediate(r));
+    }
 
     expect(frames.filter((f) => f.type === "file_chunk")).toHaveLength(1);
     const last = frames[frames.length - 1];

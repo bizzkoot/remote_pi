@@ -124,7 +124,6 @@ import { updateFooter, type FooterState } from "./ui/footer.js";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chmodSync, mkdtempSync, mkdirSync, copyFileSync, existsSync, readdirSync, statSync, unlinkSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
-import { createInterface } from "node:readline";
 import { spawnSync } from "node:child_process";
 import { homedir, hostname, tmpdir } from "node:os";
 import {
@@ -2587,6 +2586,12 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
   // bound to the current session.
   pi.on("session_start", (_event, ctx) => {
     _lastEventCtx = ctx;
+    // Mirror the attached session's own history into `_messageBuffer` and push
+    // it to attached owners. A terminal `pi --resume`, `/resume` or `/new`
+    // replaces the session in place on a module-reuse host, so the buffer must
+    // be REPLACED on every session_start — gating on `length === 0` kept the
+    // previous session's transcript and showed the wrong chat in the app.
+    _resyncSessionFromMessages(_seedBufferFromBranch(ctx), "session_start");
     // Periodically prune stale shared files (>1h) in <cwd>/.pi/files.
     startFilesPruner(
       (ctx as { cwd?: string }).cwd || process.cwd(),
@@ -2643,9 +2648,15 @@ const extension: ExtensionFactory = (pi: ExtensionAPI): void => {
       // `-p`/`--print`, so they still auto-start the relay exactly as before.
       const isPrintMode =
         process.argv.includes("-p") || process.argv.includes("--print");
+      // A pi-subagents child (`PI_SUBAGENT_CHILD=1`) is not a user session: it
+      // inherits the parent's REMOTE_PI_DAEMON/REMOTE_PI_DIRECT_CONFIG and would
+      // otherwise announce its own room (as `name#2`, or in its worktree cwd) and
+      // leave a ghost tile in the app. Keep it out of the mesh/relay entirely.
+      const isSubagentChild = _isSubagentChild();
       const cwd = isDaemon ? process.cwd() : "cwd" in ctx ? ctx.cwd : undefined;
       if (
         !isPrintMode &&
+        !isSubagentChild &&
         cwd &&
         localConfigExists(cwd) &&
         effectiveAutoStartRelay(loadLocalConfig(cwd))
@@ -2934,6 +2945,16 @@ async function _cmdPeers(ctx: Pick<ExtensionContext, "ui">): Promise<void> {
  * `/remote-pi` is intentionally the only command users need day-to-day:
  * idempotent connect + status display.
  */
+/**
+ * True when this Pi process is a pi-subagents child session (`PI_SUBAGENT_CHILD=1`,
+ * set by the runner for every spawned subagent). Those children are not user
+ * sessions: they inherit the parent's daemon env and cwd, so letting them join
+ * would announce an extra room the user never opened.
+ */
+function _isSubagentChild(): boolean {
+  return process.env["PI_SUBAGENT_CHILD"] === "1";
+}
+
 async function _cmdRoot(
   ctx: Pick<ExtensionContext, "ui" | "cwd">,
   restartAuthority?: RootRestartAuthority,
@@ -3018,6 +3039,16 @@ async function _cmdRootInner(
   // clears while an outgoing continuation may still be pending.
   if (!_isCurrentRootLifecycle(rootLifecycleGeneration)) return;
 
+  // Subagent children never join: no lock, no mesh peer, no relay room. Covers
+  // an explicit `/remote-pi` inside a subagent (auto-init already skips it).
+  if (_isSubagentChild()) {
+    ctx.ui.notify(
+      "[remote-pi] This is a subagent session, not a user session — it is not announced to the app. Start Pi in the project folder instead.",
+      "warning",
+    );
+    return;
+  }
+
   const cwd = "cwd" in ctx ? (ctx as ExtensionCommandContext).cwd : process.cwd();
   // Lock identity is (cwd, name). Several agents may run in the SAME folder; the
   // requested name just has to be made unique. Derive the name the same way
@@ -3041,6 +3072,9 @@ async function _cmdRootInner(
         return;
       }
       if (result.ok) { _cwdLock = result; _lockedName = candidate; break; }
+      // Supervised daemons are singletons for their (cwd, name): never take `#N`,
+      // or the supervisor reports "running" while the mesh has a duplicate peer.
+      if (isDaemon) break;
       // Manual launch in a folder whose base name is held by a supervised
       // daemon: the manual session wins `#1` (stop the daemon, retry base).
       if (n === 1 && !isDaemon) {
@@ -5124,32 +5158,63 @@ export function _routeClientMessageFrom(
     }
     case "list_sessions": {
       const sessions: Array<{ path: string; title: string; updated_at: number }> = [];
+      const seen = new Set<string>();
       const cwd = (_lastEventCtx as { cwd?: string } | null)?.cwd || process.cwd();
+      const activeSessionDir = (() => {
+        try {
+          const sm = (_lastEventCtx as {
+            sessionManager?: { getSessionDir?: () => string };
+          } | null)?.sessionManager;
+          return typeof sm?.getSessionDir === "function" ? sm.getSessionDir() : undefined;
+        } catch {
+          return undefined;
+        }
+      })();
       const candidates = [
+        ...(activeSessionDir ? [activeSessionDir] : []),
         join(cwd, ".pi", "sessions"),
         join(homedir(), ".pi", "agent", "sessions"),
       ];
-      for (const dir of candidates) {
-        if (!existsSync(dir)) continue;
+      const scanDir = (dir: string, depth: number): void => {
+        if (depth > 2 || !existsSync(dir)) return;
+        let entries: Array<{ name: string; isDir: boolean }>;
         try {
-          for (const name of readdirSync(dir)) {
-            if (!name.endsWith(".jsonl")) continue;
-            const fullPath = join(dir, name);
-            try {
-              const st = statSync(fullPath);
-              if (!st.isFile()) continue;
-              sessions.push({
-                path: fullPath,
-                title: name.replace(/\.jsonl$/, ""),
-                updated_at: Math.round(st.mtimeMs),
-              });
-            } catch {
-              // skip unreadable entry
-            }
+          // `withFileTypes` + skipping symlinks: a linked dir would otherwise be
+          // walked (depth cap only bounds the walk) and a linked `.jsonl` would
+          // list a file outside the sessions root.
+          const dirents = readdirSync(dir, { withFileTypes: true });
+          entries = [];
+          for (const d of dirents) {
+            if (d.isSymbolicLink()) continue;
+            entries.push({ name: d.name, isDir: d.isDirectory() });
           }
         } catch {
-          // skip unreadable dir
+          return;
         }
+        for (const { name, isDir } of entries) {
+          const fullPath = join(dir, name);
+          if (isDir) {
+            scanDir(fullPath, depth + 1);
+            continue;
+          }
+          if (!name.endsWith(".jsonl") || seen.has(fullPath)) continue;
+          let st;
+          try {
+            st = statSync(fullPath);
+          } catch {
+            continue;
+          }
+          if (!st.isFile()) continue;
+          seen.add(fullPath);
+          sessions.push({
+            path: fullPath,
+            title: name.replace(/\.jsonl$/, ""),
+            updated_at: Math.round(st.mtimeMs),
+          });
+        }
+      };
+      for (const dir of candidates) {
+        scanDir(dir, 0);
       }
       sessions.sort((a, b) => b.updated_at - a.updated_at);
       sender.send({
@@ -5355,6 +5420,52 @@ function _handleSessionSync(
   for (const req of _extensionUiBridge?.pendingRequests() ?? []) {
     sender.send(req);
   }
+}
+
+/**
+ * Build the app-facing mirror for the session just attached. `getBranch()` is
+ * the root→leaf entry list: unlike `buildSessionContext()` it keeps
+ * pre-compaction history (the app replays the synthetic `compaction` marker),
+ * and `ReadonlySessionManager` only exposes `getBranch` anyway.
+ */
+function _seedBufferFromBranch(ctx: unknown): BufferMsg[] {
+  const sm = (ctx as {
+    sessionManager?: {
+      getBranch?: () => Array<{
+        type?: string;
+        message?: unknown;
+        summary?: string;
+        timestamp?: string | number;
+        tokensBefore?: number;
+      }>;
+    };
+  } | null)?.sessionManager;
+  const out: BufferMsg[] = [];
+  try {
+    const branch = typeof sm?.getBranch === "function" ? sm.getBranch() : [];
+    if (!Array.isArray(branch)) return out;
+    for (const entry of branch) {
+      if (entry?.type === "message" && entry.message) {
+        out.push(entry.message as BufferMsg);
+      } else if (entry?.type === "compaction" && typeof entry.summary === "string") {
+        const rawTs = entry.timestamp;
+        const ts = typeof rawTs === "number"
+          ? rawTs
+          : typeof rawTs === "string"
+            ? (Date.parse(rawTs) || Date.now())
+            : Date.now();
+        out.push({
+          role: "compaction",
+          content: entry.summary,
+          timestamp: ts,
+          tokensBefore: entry.tokensBefore,
+        });
+      }
+    }
+  } catch {
+    // Best-effort: empty mirror when sessionManager is unavailable.
+  }
+  return out;
 }
 
 /**
@@ -5917,8 +6028,6 @@ if (_isDirectRun()) {
     } else {
       console.log(`[remote-pi] peers:\n${formatPeerInventory(peers)}`);
     }
-  } else if (subcmd === "claude") {
-    await _cmdClaudeCli(cliArgs);
   } else if (subcmd === "install") {
     // CLI mode = user installed via `npm install -g remote-pi`, so the
     // `remote-pi` / `pi-supervisord` bins are already on $PATH via npm's
@@ -5972,149 +6081,7 @@ if (_isDirectRun()) {
       "",
       "Agent mesh:",
       "  peers                           List agents on the local + cross-PC mesh",
-      "  claude [cwd]                    Start Claude Code connected to the agent mesh",
     ].join("\n"));
   }
 }
 
-// ── `remote-pi claude` — launch Claude Code connected to the mesh ─────────────
-
-/**
- * Resolve the packaged agent-network skill path
- * (`<pkgRoot>/skills/agent-network/SKILL.md`). Single source of truth shared
- * by both runtimes: Pi discovers it via `resources_discover`, and the Claude
- * launcher injects it as a system prompt (see `_cmdClaudeCli`). Returns null
- * if the file is missing (e.g. running before `pnpm build`).
- */
-function _agentNetworkSkillPath(): string | null {
-  const here = fileURLToPath(import.meta.url);            // dist/index.js (or src/index.ts via tsx)
-  const pkgRoot = dirname(dirname(here));                 // package root (dist → ..; src → ..)
-  const skill = join(pkgRoot, "skills", "agent-network", "SKILL.md");
-  return existsSync(skill) ? skill : null;
-}
-
-async function _cmdClaudeCli(args: string[]): Promise<void> {
-  // Contract: `remote-pi claude [cwd] [claude-flags...]`. The optional cwd is
-  // ONLY the leading positional (first token, not a flag); everything after it
-  // is forwarded verbatim to the `claude` binary (e.g. `--resume`, `-c`,
-  // `-p "prompt"`). Restricting cwd to the leading token avoids mistaking a
-  // flag's value (e.g. the id in `--resume <id>`) for the cwd.
-  const hasCwdArg = args.length > 0 && !args[0]!.startsWith("-");
-  const targetCwd = hasCwdArg ? args[0]! : process.cwd();
-  const passthroughArgs = hasCwdArg ? args.slice(1) : args;
-
-  // Wizard when no local config exists
-  if (!localConfigExists(targetCwd)) {
-    const suggested = defaultAgentName(targetCwd);
-    process.stdout.write(`\n[remote-pi] No config found for ${targetCwd}\n`);
-    process.stdout.write("Let's set up this agent.\n\n");
-
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    const agentName: string = await new Promise((res) =>
-      rl.question(`Agent name [${suggested}]: `, (ans) => { rl.close(); res(ans.trim() || suggested); }),
-    );
-
-    saveLocalConfig(targetCwd, { agent_name: agentName, auto_start_relay: true });
-    process.stdout.write(`[remote-pi] Config saved: agent="${agentName}"\n\n`);
-  }
-
-  // Resolve mesh server script path (dist/mcp/mesh_server.js)
-  const here = fileURLToPath(import.meta.url);
-  const distRoot = dirname(here);
-  const meshServerPath = resolve(distRoot, "mcp/mesh_server.js");
-
-  if (!existsSync(meshServerPath)) {
-    console.log(`[remote-pi] mesh server not found at ${meshServerPath}. Run pnpm build first.`);
-    process.exit(1);
-  }
-
-  const absCwd = resolve(targetCwd);
-  const SERVER_NAME = "remote-pi-mesh";
-
-  // The mesh MCP must be visible ONLY inside a `remote-pi claude` session — a
-  // plain `claude` in the same repo must NOT inherit it (otherwise every
-  // ordinary session silently joins the mesh as a stray agent).
-  //
-  // Older builds registered the server with `claude mcp add -s local`. That
-  // scope lives in `~/.claude.json` keyed by the **git repo root** and is
-  // inherited by EVERY claude session under that root — which is exactly the
-  // leak we're closing. So we no longer write any persistent scope; we load
-  // the server through an ephemeral `--mcp-config <tmpfile>` passed on the
-  // launch command line (see below). That config is session-only: it is never
-  // recorded in any scope `claude mcp list` enumerates, so a normal `claude`
-  // sees nothing.
-  //
-  // Migration: best-effort scrub of the stale `-s local` entry that prior
-  // versions left behind (and that is the source of the inherited-mesh bug).
-  // Idempotent — a no-op (non-zero, ignored) when the entry is already gone.
-  spawnSync("claude", ["mcp", "remove", SERVER_NAME, "-s", "local"], {
-    cwd: absCwd, stdio: "ignore", shell: false,
-  });
-
-  // Ephemeral MCP config consumed by `--mcp-config` below. We do NOT bake a
-  // `cwd` into it: the server resolves its folder from its own `process.cwd()`,
-  // which Claude sets to the directory the session was launched in (verified
-  // empirically — NOT the git root, NOT CLAUDE_PROJECT_DIR). We spawn claude
-  // with `cwd: absCwd`, the MCP child inherits it, so the server self-identifies
-  // as the right agent without leaking that path to any other session.
-  // Unique per pid so concurrent `remote-pi claude` launches don't collide.
-  const mcpConfigPath = join(tmpdir(), `remote-pi-mesh-mcp-${process.pid}.json`);
-  writeFileSync(mcpConfigPath, JSON.stringify({
-    mcpServers: {
-      [SERVER_NAME]: { command: process.execPath, args: [meshServerPath] },
-    },
-  }));
-
-  // Inject the agent-network protocol as a system prompt instead of deploying a
-  // skill file into ~/.claude. Anyone running `remote-pi claude` is here to use
-  // the mesh, so load the protocol unconditionally — no lazy skill gating, no
-  // global skills-dir pollution, and the packaged file is the single source of
-  // truth shared with the Pi runtime. Skipped only if the file is missing.
-  const skillPath = _agentNetworkSkillPath();
-
-  // Launch flags:
-  //   --mcp-config <tmpfile>                       — load the mesh server for
-  //       THIS session only (never a persistent scope). We intentionally omit
-  //       `--strict-mcp-config` so the user's own persistent MCP servers stay
-  //       available alongside the mesh.
-  //   --dangerously-load-development-channels TAG  — enable claude/channel push
-  //       for our local (non-allowlisted) server, so incoming mesh messages
-  //       wake Claude instead of waiting for a get_messages poll. Entries must
-  //       be tagged: `server:<name>` for a manually configured MCP server
-  //       (`plugin:<name>@<marketplace>` is the plugin form). Shows a one-time
-  //       confirmation dialog at startup. Works against the `--mcp-config`
-  //       server in current Claude Code; if a build ever fails to match it, the
-  //       per-turn `get_messages` poll (mandated by the mesh protocol) still
-  //       delivers — we lose the wake, not the messages.
-  //   --dangerously-skip-permissions               — auto-approve tool calls
-  //   --append-system-prompt-file=<skill>           — load the mesh protocol
-  // `--append-system-prompt-file` uses the glued `--flag=value` form (a SINGLE
-  // argv token) on purpose: tools that restore a session by capturing and
-  // replaying the live process's argv (e.g. cmux) drop the TRAILING token,
-  // which here was the skill path — leaving a dangling `--append-system-prompt-file`
-  // → `claude` aborts with "argument missing" and the session never comes back.
-  // As one token, the worst case is the whole flag being dropped: claude still
-  // starts (just without the injected protocol), which is recoverable instead
-  // of fatal. (The other flags stay separate pairs — never last, so unaffected,
-  // and we don't risk a parser that may not accept `=`.)
-  // Any extra args the user passed (e.g. `--resume`, `-c`) are appended last so
-  // they reach the claude binary; ours come first as sensible defaults.
-  try {
-    spawnSync("claude", [
-      "--mcp-config", mcpConfigPath,
-      "--dangerously-load-development-channels", `server:${SERVER_NAME}`,
-      "--dangerously-skip-permissions",
-      ...(skillPath ? [`--append-system-prompt-file=${skillPath}`] : []),
-      ...passthroughArgs,
-    ], {
-      cwd: absCwd,
-      stdio: "inherit",
-      shell: false,
-    });
-  } finally {
-    // Session over — drop the ephemeral config so it never lingers as a stray
-    // file. spawnSync blocks until claude exits, so claude has long since read
-    // it. Best-effort: ignore if already gone.
-    try { unlinkSync(mcpConfigPath); } catch { /* already removed */ }
-  }
-}

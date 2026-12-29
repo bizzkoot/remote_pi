@@ -519,7 +519,7 @@ Curto prazo:
 - Wave E3: detecção de clone server-side (alerta quando 2 WS mesma Pi-pubkey de IPs diferentes)
 
 Médio prazo:
-- **Wrappers de harness** (`remote-pi claude`, `remote-pi opencode`): outros agentes coding plugam no broker UDS local via wrapper, ganham mesh sem reimplementar protocolo
+- **Wrappers de harness**: o wrapper `remote-pi claude` (Claude Code na mesh) foi removido neste fork — a mesh é **Pi-only**; outros harnesses só voltam se reimplementarem o protocolo do broker UDS local
 - E2E cifragem do payload (Curve25519 + ChaCha20-Poly1305 entre App ↔ Pi; opcional cross-PC)
 
 Longo prazo:

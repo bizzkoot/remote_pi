@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { remotePiRoot } from "../paths.js";
 
 /**
  * Append-only audit trail for cron fires at `~/.pi/remote/cron.jsonl`.
@@ -36,7 +37,7 @@ export interface CronLogEntry {
 const PREVIEW_LEN = 80;
 
 function logPath(): string {
-  const root = process.env["REMOTE_PI_HOME"] || homedir();
+  const root = remotePiRoot();
   return join(root, ".pi", "remote", "cron.jsonl");
 }
 
