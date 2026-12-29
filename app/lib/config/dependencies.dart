@@ -14,7 +14,9 @@ import 'package:app/data/transport/channel.dart'; // IChannel
 import 'package:app/data/transport/connection_manager.dart';
 import 'package:app/data/transport/peer_channel.dart';
 import 'package:app/data/images/image_picker_service.dart';
+import 'package:app/data/transport/network_hint.dart';
 import 'package:app/data/transport/relay_config.dart';
+import 'package:app/data/transport/relay_race.dart';
 import 'package:app/data/transport/ws_transport.dart';
 import 'package:app/data/update/secure_dismissed_update_store.dart';
 import 'package:app/data/update/update_checker_impl.dart';
@@ -98,6 +100,7 @@ Future<void> setupDependencies() async {
     () => ConnectionManager(
       factory: _productionConnectionFactory,
       storage: _injector.get<PairingStorage>(),
+      networkChanges: onNetworkChanged(),
     ),
   );
 
@@ -247,9 +250,7 @@ Future<IChannel> _productionConnectionFactory(
   // Resolve the GLOBAL relay endpoints (plan 14): user override > default,
   // plus the optional Tailscale fallback. `peer.relayUrl` is kept on
   // PeerRecord for legacy QR payloads but is no longer consulted here.
-  final relayUrls = resolveRelayCandidates(_injector.get<Preferences>());
   final transport = await _connectAnyRelay(
-    relayUrls: relayUrls,
     peerPubkey: peer.remoteEpk,
     ed25519Key: ownerKey,
   );
@@ -275,53 +276,70 @@ Future<PeerTransport> _productionPairingTransportFactory(
   // and the user's configured relays is handled upstream by
   // `pair_request_flow.dart` (raises a `relay_mismatch` error that
   // PairingViewModel surfaces as a "trocar relay?" modal).
-  final relayUrls = resolveRelayCandidates(_injector.get<Preferences>());
   return _connectAnyRelay(
-    relayUrls: relayUrls,
     peerPubkey: qr.epk,
     ed25519Key: deviceEd25519,
   );
 }
 
 // ---------------------------------------------------------------------------
-// Relay endpoint fallback (Tailscale MVP) — tries each URL in order and
-// returns the first that authenticates. The non-final attempts get a short
-// timeout so a phone off the home LAN fails over quickly instead of stalling
-// the reconnect path for the full 10s. Also remembers which endpoint won so
-// the mesh HTTP client follows it.
+// Relay endpoint failover (Tailscale MVP).
+//
+// Two endpoints for the SAME relay: the LAN address (primary) and the Mac's
+// Tailscale address (fallback). Which one is reachable depends on the phone's
+// current network, so:
+//
+//   1. order by the radio hint — Wi-Fi → LAN first, mobile → Tailscale first
+//      (a hint only; see `network_hint.dart`);
+//   2. remember the endpoint that answered last on the SAME network class and
+//      try it first next time;
+//   3. race the candidates (happy-eyeballs, 350 ms stagger) so a wrong hint or
+//      a blackholed LAN costs a few hundred ms, never a full timeout;
+//   4. remember the winner in `_activeRelayUrl` so the mesh HTTP client
+//      follows the same endpoint.
 // ---------------------------------------------------------------------------
 
 String? _activeRelayUrl;
+bool? _activeRelayOnLan;
+
+Future<bool?> _readOnLanHint() async {
+  try {
+    return await readOnLan();
+  } catch (_) {
+    return null;
+  }
+}
 
 Future<WsTransport> _connectAnyRelay({
-  required List<String> relayUrls,
   required String peerPubkey,
   required SimpleKeyPair ed25519Key,
 }) async {
-  const quickTimeout = Duration(seconds: 4);
-  const fullTimeout = Duration(seconds: 10);
-  Object? lastError;
-  for (var i = 0; i < relayUrls.length; i++) {
-    final url = relayUrls[i];
-    final timeout = i == relayUrls.length - 1 ? fullTimeout : quickTimeout;
-    try {
-      final transport = await WsTransport.connect(
-        relayUrl: url,
-        peerPubkey: peerPubkey,
-        ed25519Key: ed25519Key,
-      ).timeout(
-        timeout,
-        onTimeout: () => throw TimeoutException(
-          'WS connect to $url timed out after ${timeout.inSeconds}s',
-        ),
-      );
+  final onLan = await _readOnLanHint();
+  final base = resolveRelayCandidates(
+    _injector.get<Preferences>(),
+    preference: onLan == false
+        ? RelayPreference.tailscaleFirst
+        : RelayPreference.lanFirst,
+  );
+  // Sticky only within the same network class: a Wi-Fi → cellular switch must
+  // re-order by the hint instead of clinging to the endpoint that won on Wi-Fi.
+  final sticky = (onLan != null && _activeRelayOnLan == onLan)
+      ? _activeRelayUrl
+      : null;
+  final ordered = prioritizeRelayCandidate(base, sticky);
+  return connectFirstAvailable<WsTransport>(
+    candidates: ordered,
+    connect: (url) => WsTransport.connect(
+      relayUrl: url,
+      peerPubkey: peerPubkey,
+      ed25519Key: ed25519Key,
+    ),
+    dispose: (t) => t.close(),
+    onWin: (url) {
       _activeRelayUrl = url;
-      return transport;
-    } catch (e) {
-      lastError = e;
-    }
-  }
-  throw lastError!;
+      _activeRelayOnLan = onLan;
+    },
+  );
 }
 
 // ---------------------------------------------------------------------------

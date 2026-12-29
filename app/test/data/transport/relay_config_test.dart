@@ -161,5 +161,27 @@ void main() {
       await p.setFallbackRelayUrl('');
       expect(p.fallbackRelayUrl, isNull);
     });
+
+    test('tailscaleFirst flips the order on cellular', () async {
+      final p = Preferences(_FakeStore());
+      await p.setRelayUrl('http://192.168.1.140:3000');
+      await p.setFallbackRelayUrl('http://100.64.0.5:3000');
+      expect(
+        resolveRelayCandidates(p, preference: RelayPreference.tailscaleFirst),
+        ['http://100.64.0.5:3000', 'http://192.168.1.140:3000'],
+      );
+      expect(
+        resolveRelayCandidates(p, preference: RelayPreference.lanFirst),
+        ['http://192.168.1.140:3000', 'http://100.64.0.5:3000'],
+      );
+    });
+
+    test('prioritizeRelayCandidate moves the sticky winner to the front', () {
+      const both = ['http://lan:3000', 'http://ts:3000'];
+      expect(prioritizeRelayCandidate(both, 'http://ts:3000'),
+          ['http://ts:3000', 'http://lan:3000']);
+      expect(prioritizeRelayCandidate(both, null), both);
+      expect(prioritizeRelayCandidate(both, 'http://other:3000'), both);
+    });
   });
 }

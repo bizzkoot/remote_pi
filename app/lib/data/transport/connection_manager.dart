@@ -166,6 +166,7 @@ class ConnectionManager extends Service {
   Timer? _presenceEmitTimer;
   Timer? _roomsEmitTimer;
   final Duration _emitDebounce;
+  StreamSubscription<void>? _networkSub;
 
   ConnectionManager({
     required ConnectionFactory factory,
@@ -173,10 +174,27 @@ class ConnectionManager extends Service {
     Duration emitDebounce = const Duration(milliseconds: 50),
     this.connectTimeout = const Duration(seconds: 15),
     Duration watchdogInterval = const Duration(seconds: 15),
+    Stream<void>? networkChanges,
   }) : _factory = factory,
        _storage = storage,
        _emitDebounce = emitDebounce {
     _startWatchdog(watchdogInterval);
+    // Wi-Fi ↔ mobile handoff: the old endpoint is usually unreachable on the
+    // new network. Skipping the rest of the backoff shortens the outage from
+    // (backoff + connect timeout) to a single fresh attempt.
+    _networkSub = networkChanges?.listen((_) => _onNetworkChanged());
+  }
+
+  void _onNetworkChanged() {
+    final peer = _activePeer;
+    if (peer == null || _connectInFlight) return;
+    final st = _status;
+    if (st is StatusOnline) return; // keep a healthy socket; onDone handles death
+    if (st is StatusOffline && !st.canRetry) return;
+    _cancelRetry();
+    _retryAttempt = 0;
+    // ignore: discarded_futures
+    _connect(peer);
   }
 
   /// Plan-18 follow-up — periodically checks for stuck offline state
@@ -561,6 +579,8 @@ class ConnectionManager extends Service {
   void dispose() {
     _cancelRetry();
     _cancelPing();
+    _networkSub?.cancel();
+    _networkSub = null;
     _watchdogTimer?.cancel();
     _watchdogTimer = null;
     _presenceEmitTimer?.cancel();

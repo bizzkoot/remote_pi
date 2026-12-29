@@ -93,6 +93,7 @@ dependencies:
   # Plan 73 — streaming sha256 of the `.part` against `file_meta.sha256`.
   # Already transitive; pinned here because it is now a direct import.
   crypto: ^3.0.6
+  connectivity_plus: ^7.3.2
 
 dev_dependencies:
   flutter_test:

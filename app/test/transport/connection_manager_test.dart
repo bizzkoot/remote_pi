@@ -160,6 +160,36 @@ void main() {
       cm.dispose();
     });
 
+    test('network change skips the remaining backoff and retries now', () async {
+      final changes = StreamController<void>.broadcast();
+      var attempts = 0;
+      final cm = ConnectionManager(
+        factory: (peer, cancel) async {
+          attempts++;
+          if (attempts == 1) throw Exception('first attempt failed');
+          return _makeChannel();
+        },
+        storage: _FakeStorage([_fakePeer()]),
+        emitDebounce: Duration.zero,
+        networkChanges: changes.stream,
+      );
+
+      await cm.boot();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Retry is scheduled 1s out; the second attempt has NOT run yet.
+      expect(cm.status, isA<StatusRetrying>());
+      expect(attempts, 1);
+
+      changes.add(null);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(attempts, 2);
+      expect(cm.status, isA<StatusOnline>());
+
+      await changes.close();
+      cm.dispose();
+    });
+
     test('disconnect() returns to StatusNoPeer', () async {
       final cm = ConnectionManager(
         factory: (peer, cancel) async => _makeChannel(),

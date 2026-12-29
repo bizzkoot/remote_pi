@@ -44,16 +44,40 @@ const String kRelayUrlInvalidGeneric =
 String resolveRelayUrl(Preferences prefs) =>
     prefs.relayUrl ?? kDefaultRelayUrl;
 
-/// Relay endpoints to try in order: the primary ([resolveRelayUrl]) first,
-/// then `prefs.fallbackRelayUrl` when set (typically the Mac's Tailscale URL)
-/// and different from the primary. Callers stop at the first that answers, so
-/// a phone outside the home LAN falls over to Tailscale without the user
-/// editing Settings.
-List<String> resolveRelayCandidates(Preferences prefs) {
+/// Transport hint for candidate ordering (see `network_hint.dart`).
+enum RelayPreference {
+  /// Phone is on Wi-Fi/LAN — try the LAN address first.
+  lanFirst,
+
+  /// Phone is on mobile data (or offline) — try the Tailscale address first.
+  tailscaleFirst,
+}
+
+/// Relay endpoints to try in order: the primary ([resolveRelayUrl]) and
+/// `prefs.fallbackRelayUrl` when set (typically the Mac's Tailscale URL) and
+/// different from the primary.
+///
+/// [preference] flips the order when the phone is off the home LAN, so a
+/// cellular reconnect doesn't burn the LAN timeout first. It is only a hint:
+/// the connector races both endpoints so a wrong guess costs latency, not a
+/// failed reconnect.
+List<String> resolveRelayCandidates(
+  Preferences prefs, {
+  RelayPreference preference = RelayPreference.lanFirst,
+}) {
   final primary = resolveRelayUrl(prefs);
   final fallback = prefs.fallbackRelayUrl;
   if (fallback == null || fallback == primary) return [primary];
-  return [primary, fallback];
+  return preference == RelayPreference.tailscaleFirst
+      ? [fallback, primary]
+      : [primary, fallback];
+}
+
+/// Moves [sticky] — the endpoint that answered last on the same network
+/// class — to the front, keeping every candidate (order otherwise unchanged).
+List<String> prioritizeRelayCandidate(List<String> candidates, String? sticky) {
+  if (sticky == null || !candidates.contains(sticky)) return candidates;
+  return [sticky, ...candidates.where((u) => u != sticky)];
 }
 
 /// Translates the canonical HTTP-form relay URL into the WebSocket
