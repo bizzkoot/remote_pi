@@ -12,6 +12,7 @@ import 'package:app/ui/chat/attachment/viewmodels/attachment_viewmodel.dart';
 import 'package:app/ui/chat/states/chat_state.dart';
 import 'package:app/ui/chat/viewmodels/chat_viewmodel.dart';
 import 'package:app/ui/chat/voice/viewmodels/voice_input_viewmodel.dart';
+import 'package:app/ui/chat/widgets/agent_markdown.dart';
 import 'package:app/ui/chat/widgets/download_banner.dart';
 import 'package:app/ui/chat/widgets/attach_sheet.dart';
 import 'package:app/ui/chat/widgets/input_bar.dart';
@@ -68,33 +69,41 @@ class ChatPage extends StatelessWidget {
     final scaffold = Scaffold(
       backgroundColor: context.colors.bg,
       body: SafeArea(
-        child: Column(
-          children: [
-            _buildTopBar(context, state),
-            // Pairing revocation is the only banner kept — it's a hard
-            // failure (can't proceed without re-pairing), red, with an
-            // explicit action. Plain offline / Pi-gone / presence-off
-            // banners were removed: the AppBar status line already
-            // surfaces those, and stacking duplicates noise the surface.
-            if (state is ChatReady && state.pairingRevoked)
-              _RevokedBanner(onRePair: () => context.go('/pair')),
-            // Plan/73 — progresso do download de arquivo do Mac (idle → nada).
-            const DownloadBanner(),
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onHorizontalDragEnd: (details) {
-                  if (!showBack) return;
-                  final vx = details.primaryVelocity ?? 0;
-                  if (vx > 250) {
-                    context.canPop() ? context.pop() : context.go('/home');
-                  }
-                },
-                child: _buildBody(context, state, vm),
+        child: _ChatQuoteHost(
+          builder: (ctx, quotedText, onClearQuote) => Column(
+            children: [
+              _buildTopBar(ctx, state),
+              // Pairing revocation is the only banner kept — it's a hard
+              // failure (can't proceed without re-pairing), red, with an
+              // explicit action. Plain offline / Pi-gone / presence-off
+              // banners were removed: the AppBar status line already
+              // surfaces those, and stacking duplicates noise the surface.
+              if (state is ChatReady && state.pairingRevoked)
+                _RevokedBanner(onRePair: () => ctx.go('/pair')),
+              // Plan/73 — progresso do download de arquivo do Mac (idle → nada).
+              const DownloadBanner(),
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragEnd: (details) {
+                    if (!showBack) return;
+                    final vx = details.primaryVelocity ?? 0;
+                    if (vx > 250) {
+                      ctx.canPop() ? ctx.pop() : ctx.go('/home');
+                    }
+                  },
+                  child: _buildBody(ctx, state, vm),
+                ),
               ),
-            ),
-            _buildInput(context, state, vm),
-          ],
+              _buildInput(
+                ctx,
+                state,
+                vm,
+                quotedText: quotedText,
+                onClearQuote: onClearQuote,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -463,7 +472,13 @@ class ChatPage extends StatelessWidget {
     };
   }
 
-  Widget _buildInput(BuildContext context, ChatState state, ChatViewModel vm) {
+  Widget _buildInput(
+    BuildContext context,
+    ChatState state,
+    ChatViewModel vm, {
+    String? quotedText,
+    VoidCallback? onClearQuote,
+  }) {
     final isReady = state is ChatReady;
     final isOffline = isReady && state.isOffline;
     final isRevoked = isReady && state.pairingRevoked;
@@ -496,6 +511,8 @@ class ChatPage extends StatelessWidget {
           isPresenceOffline,
       streaming: isWorking,
       enterToSend: context.watch<Preferences>().enterToSend,
+      quotedText: quotedText,
+      onClearQuote: onClearQuote,
       onCancel: cancelId != null ? () => vm.cancel(cancelId) : null,
       onOpenQuickActions: actionsEnabled
           ? () => showQuickActionsSheet(context)
@@ -845,4 +862,40 @@ class _NoticeToastState extends State<_NoticeToast> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+class _ChatQuoteHost extends StatefulWidget {
+  const _ChatQuoteHost({required this.builder});
+
+  final Widget Function(
+    BuildContext context,
+    String? quotedText,
+    VoidCallback onClearQuote,
+  ) builder;
+
+  @override
+  State<_ChatQuoteHost> createState() => _ChatQuoteHostState();
+}
+
+class _ChatQuoteHostState extends State<_ChatQuoteHost> {
+  String? _quotedText;
+
+  void _setQuote(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    setState(() => _quotedText = trimmed);
+  }
+
+  void _clearQuote() {
+    if (_quotedText == null) return;
+    setState(() => _quotedText = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ChatQuoteScope(
+      onQuote: _setQuote,
+      child: widget.builder(context, _quotedText, _clearQuote),
+    );
+  }
 }

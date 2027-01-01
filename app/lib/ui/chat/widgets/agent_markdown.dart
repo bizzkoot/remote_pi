@@ -9,41 +9,41 @@ import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+/// Provides a callback for quoting selected text from agent messages into the
+/// chat composer.
+class ChatQuoteScope extends InheritedWidget {
+  const ChatQuoteScope({
+    super.key,
+    required this.onQuote,
+    required super.child,
+  });
+
+  final ValueChanged<String> onQuote;
+
+  static ChatQuoteScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ChatQuoteScope>();
+
+  @override
+  bool updateShouldNotify(ChatQuoteScope oldWidget) =>
+      oldWidget.onQuote != onQuote;
+}
+
 /// Plan/32b — renders the agent's Markdown reply (GFM + code) themed to the
 /// app's dark/mono look. Links open in the system browser (url_launcher);
 /// code blocks get a copy button. Tolerant of partial markdown so it can also
 /// drive the live streaming bubble.
-class AgentMarkdown extends StatelessWidget {
+class AgentMarkdown extends StatefulWidget {
   const AgentMarkdown(this.data, {super.key, this.selectable = false});
 
   final String data;
 
-  /// Wrap in a [SelectionArea] so prose/code can be selected + copied. Off for
-  /// the streaming bubble (content changes every frame).
+  /// Wrap in a [SelectionArea] so prose/code can be selected + copied (and
+  /// quoted into the composer when inside a [ChatQuoteScope]). Off for the
+  /// streaming bubble (content changes every frame).
   final bool selectable;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final typo = context.typo;
-    final markdown = GptMarkdown(
-      data,
-      style: typo.mono,
-      onLinkTap: (url, _) => _openLink(context, url),
-      // Inline `code` — subtle highlight, keeps the baseline.
-      highlightBuilder: (context, text, style) => Text(
-        text,
-        style: typo.mono.copyWith(
-          color: colors.highlight,
-          backgroundColor: colors.codeBg,
-        ),
-      ),
-      // Fenced ``` blocks — dark card + copy button.
-      codeBuilder: (context, name, code, closed) =>
-          _CodeBlock(language: name, code: code),
-    );
-    return selectable ? SelectionArea(child: markdown) : markdown;
-  }
+  State<AgentMarkdown> createState() => _AgentMarkdownState();
 
   /// Plan/73 — um link `file://` ou um caminho absoluto POSIX aponta pra um
   /// arquivo no Mac: vira download em vez de abrir o navegador.
@@ -87,6 +87,64 @@ class AgentMarkdown extends StatelessWidget {
     } catch (_) {
       messenger?.showSnackBar(SnackBar(content: Text("Couldn't open $url")));
     }
+  }
+}
+
+class _AgentMarkdownState extends State<AgentMarkdown> {
+  String _selectedText = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final typo = context.typo;
+    final markdown = GptMarkdown(
+      widget.data,
+      style: typo.mono,
+      onLinkTap: (url, _) => AgentMarkdown._openLink(context, url),
+      // Inline `code` — subtle highlight, keeps the baseline.
+      highlightBuilder: (context, text, style) => Text(
+        text,
+        style: typo.mono.copyWith(
+          color: colors.highlight,
+          backgroundColor: colors.codeBg,
+        ),
+      ),
+      // Fenced ``` blocks — dark card + copy button.
+      codeBuilder: (context, name, code, closed) =>
+          _CodeBlock(language: name, code: code),
+    );
+    if (!widget.selectable) return markdown;
+    // Read ChatQuoteScope from AgentMarkdown's own context (inside ChatPage),
+    // NOT from the SelectionArea overlay's contextMenuBuilder ctx which may
+    // sit above ChatQuoteScope in the widget tree.
+    final quoteScope = ChatQuoteScope.maybeOf(context);
+    return SelectionArea(
+      onSelectionChanged: (content) {
+        _selectedText = content?.plainText.trim() ?? '';
+      },
+      contextMenuBuilder: (ctx, selectableRegionState) {
+        final items = [...selectableRegionState.contextMenuButtonItems];
+        if (quoteScope != null && _selectedText.isNotEmpty) {
+          final textToQuote = _selectedText;
+          items.insert(
+            0,
+            ContextMenuButtonItem(
+              label: 'Quote',
+              onPressed: () {
+                ContextMenuController.removeAny();
+                selectableRegionState.clearSelection();
+                quoteScope.onQuote(textToQuote);
+              },
+            ),
+          );
+        }
+        return AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: selectableRegionState.contextMenuAnchors,
+          buttonItems: items,
+        );
+      },
+      child: markdown,
+    );
   }
 }
 

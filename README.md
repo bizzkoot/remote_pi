@@ -47,14 +47,18 @@ If you want cockpit, use upstream [`jacobaraujo7/remote_pi`](https://github.com/
   - Use **Open folder** on the Home screen to browse subfolders and launch Pi daemon sessions directly in that folder *(requires `pi-supervisord` — see [Enable Remote Folder Sessions](#optional-enable-remote-folder-sessions))*.
   - Run **multiple daemon instances per folder**; the Home screen groups sessions under **project cards** with per-session filtering.
   - **Re-activate offline folder sessions** directly from the Home screen via the terminal icon.
-  - **Close** active daemon sessions (room-scoped) or **permanently delete** offline sessions (host unregister + history purge) with confirmation.
+  - **Stop** active daemon sessions (routed through the live `__supervisor__` control room) to keep the project visible in **All / Offline** with history intact, or **permanently delete** offline sessions (host unregister + history purge) with confirmation.
+  - Home defaults to **All** with active projects sorted ahead of stopped/offline ones.
+  - Newly launched daemon terminals start a **fresh** session, while crash/reboot restarts continue the existing session (`--continue`).
   - Manual terminal launches automatically reclaim slot `#1` from a registered daemon.
 - **Slash commands & native mobile pickers**
   - Tap **`/`** in the chat input bar (or type a slash command) for a searchable list of Pi commands — built-ins, extensions, prompts, and skills.
   - **Native pickers** for thinking level, fork, settings, quit (routed to the close-session hint), and model selection with **model cost** display.
   - Host slash-command results are surfaced directly in the app, and terminal-only commands are clearly blocked instead of silently failing.
 - **Live session info & mobile UX**
-  - Session info shows live **model**, **thinking level**, and **context-window usage %**.
+  - Session info shows live **provider**, **model**, **thinking level**, and **context-window usage %**.
+  - **Quote & reply**: select any text in an agent reply and tap **Quote** in the selection toolbar to preview it above the composer and send it as a Markdown blockquote.
+  - **One-tap copy buttons** on agent replies and compaction summaries.
   - **Swipe gestures**: swipe right in chat to go back (on phones) and swipe left/right on the Home screen to cycle **All / Online / Offline** filters.
   - **Send-on-Enter** toggle in Settings.
   - **JetBrains Mono** for monospace text with slightly thicker small text for readability.
@@ -77,7 +81,8 @@ If you want cockpit, use upstream [`jacobaraujo7/remote_pi`](https://github.com/
 
 ### Fixes & Improvements
 
-- **Connection & sync reliability**: Reconnect automatically on app resume, hardened reconnect path, and **pull-to-refresh** on the Home screen.
+- **Connection & sync reliability**: Reconnect automatically on app resume, network-ordered relay candidate racing on failover, hardened reconnect path, and **pull-to-refresh** on the Home screen.
+- **Resume & subagent stability**: Unsticks the resume path, recovers locally-offline rooms, and keeps subagent sessions out of the mesh.
 - **Room & tab stability**: Keeps the Home tab selected and refreshes stale room names.
 - **Mid-turn streaming & persistence**: Assistant text streams properly when connecting mid-turn, and streamed replies persist even when `turn_end` arrives before `agent_done`.
 - **Cleaner Pi startup**: Host-provided Pi packages (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-tui`, and `typebox`) are declared as `peerDependencies` to avoid duplicate module warnings.

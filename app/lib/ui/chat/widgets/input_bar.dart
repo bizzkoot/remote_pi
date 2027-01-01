@@ -68,6 +68,12 @@ class InputBar extends StatefulWidget {
   /// sends (Settings → "Send on Enter").
   final bool enterToSend;
 
+  /// Optional quoted snippet selected from an agent message. Rendered as a
+  /// preview chip above the composer and prepended as a Markdown blockquote
+  /// when sent.
+  final String? quotedText;
+  final VoidCallback? onClearQuote;
+
   const InputBar({
     super.key,
     required this.onSend,
@@ -85,6 +91,8 @@ class InputBar extends StatefulWidget {
     this.disabled = false,
     this.streaming = false,
     this.enterToSend = true,
+    this.quotedText,
+    this.onClearQuote,
   });
 
   @override
@@ -160,7 +168,14 @@ class _InputBarState extends State<InputBar> {
     final hasImage = widget.attachment?.hasImage ?? false;
     if (text.isEmpty && !hasImage) return;
     _controller.clear();
-    widget.onSend(text);
+    final quote = widget.quotedText?.trim();
+    if (quote != null && quote.isNotEmpty) {
+      final block = quote.split('\n').map((l) => '> $l').join('\n');
+      widget.onClearQuote?.call();
+      widget.onSend(text.isEmpty ? block : '$block\n\n$text');
+    } else {
+      widget.onSend(text);
+    }
     // Dismiss the soft keyboard after sending so the chat is immediately
     // readable instead of staying covered until the user taps back.
     _focusNode.unfocus();
@@ -350,6 +365,12 @@ class _InputBarState extends State<InputBar> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (widget.quotedText != null &&
+                  widget.quotedText!.trim().isNotEmpty)
+                _QuotePreview(
+                  text: widget.quotedText!.trim(),
+                  onClear: widget.onClearQuote,
+                ),
               if (hasImage)
                 _AttachmentPreview(
                   image: attachState.image,
@@ -504,6 +525,52 @@ class _InputBarState extends State<InputBar> {
 /// Shows the message committed for auto-send after the current turn ends.
 /// Tapping pulls it back into the composer for edit and cancels the pending
 /// auto-send; X drops it.
+class _QuotePreview extends StatelessWidget {
+  final String text;
+  final VoidCallback? onClear;
+
+  const _QuotePreview({required this.text, this.onClear});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border(
+          left: BorderSide(color: colors.accent, width: 3),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.muted,
+                fontSize: 12,
+                height: 1.35,
+              ),
+            ),
+          ),
+          IconButton(
+            icon: Icon(LucideIcons.x, size: 16, color: colors.muted),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            tooltip: 'Remove quote',
+            onPressed: onClear,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _QueuedMessagePreview extends StatelessWidget {
   const _QueuedMessagePreview({
     required this.text,
