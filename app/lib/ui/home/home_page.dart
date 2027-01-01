@@ -491,7 +491,7 @@ class HomePage extends StatelessWidget {
                 ),
                 enabled: isLive && it.room.cwd != null,
                 title: Text(
-                  'Close session',
+                  'Stop session',
                   style: TextStyle(
                     color: !isLive || it.room.cwd == null
                         ? colors.muted
@@ -503,7 +503,7 @@ class HomePage extends StatelessWidget {
                       ? 'Folder path unknown'
                       : !isLive
                           ? 'Session is offline — use Delete session below'
-                          : 'Stop the daemon and remove it from this Mac',
+                          : 'Stop the daemon — stays in Offline with history intact',
                   style: TextStyle(color: colors.muted, fontSize: 11),
                 ),
                 onTap: !isLive || it.room.cwd == null
@@ -600,10 +600,11 @@ class HomePage extends StatelessWidget {
         final colors = dCtx.colors;
         return AlertDialog(
           backgroundColor: colors.bg,
-          title: Text('Close session?', style: TextStyle(color: colors.text)),
+          title: Text('Stop session?', style: TextStyle(color: colors.text)),
           content: Text(
-            'Stops the daemon session for "$cwd" on this Mac and unregisters '
-            'it. The conversation history stays on disk.',
+            'Stops the daemon session for "$cwd" on this Mac. The project '
+            'stays in Offline with its conversation history intact so you can '
+            'restart it anytime.',
             style: TextStyle(color: colors.muted, fontSize: 12),
           ),
           actions: [
@@ -614,7 +615,7 @@ class HomePage extends StatelessWidget {
             TextButton(
               onPressed: () => Navigator.of(dCtx).pop(true),
               child: Text(
-                'Close session',
+                'Stop session',
                 style: TextStyle(color: colors.error),
               ),
             ),
@@ -647,17 +648,17 @@ class HomePage extends StatelessWidget {
       }
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Session closed')),
+        const SnackBar(content: Text('Session stopped')),
       );
     } on ActionFailure catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not close session: ${e.message}')),
+        SnackBar(content: Text('Could not stop session: ${e.message}')),
       );
     } catch (e) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not close session: $e')),
+        SnackBar(content: Text('Could not stop session: $e')),
       );
     }
   }

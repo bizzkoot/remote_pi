@@ -1201,12 +1201,19 @@ void _registerRoomsTests() {
         ]));
         await Future<void>.delayed(const Duration(milliseconds: 5));
         // Snapshots MERGE with cached rooms — offline tiles stay cached so
-        // the user can still reach them from Home. r1 stays (offline), rA
-        // and rB are live → total 3. (Home collapses same-cwd duplicates.)
+        // the user can still reach/restart them from Home. r1 stays (offline),
+        // rA and rB are live → total 3.
         expect(cm.roomsFor('epkA'), hasLength(3));
         expect(cm.isRoomLive('epkA', 'r1'), isFalse);
         expect(cm.isRoomLive('epkA', 'rA'), isTrue);
         expect(cm.isRoomLive('epkA', 'rB'), isTrue);
+
+        // An EMPTY snapshot must also not wipe the cache (the Mac's Pi may not
+        // have reconnected yet): all cached rooms stay, marked offline.
+        ch.pushControl(const RoomsSnapshot(peer: 'epkA', rooms: []));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        expect(cm.roomsFor('epkA'), hasLength(3));
+        expect(cm.isRoomLive('epkA', 'rA'), isFalse);
 
         await sub.cancel();
         cm.dispose();

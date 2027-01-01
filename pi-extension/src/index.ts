@@ -3925,7 +3925,7 @@ async function _cmdCreate(arg: string, ctx: Pick<ExtensionContext, "ui">): Promi
   // keep the
   // registration and tell the user it'll boot on the next supervisor start.
   try {
-    await callSupervisor({ op: "start", id: result.id });
+    await callSupervisor({ op: "start", id: result.id, fresh: true });
     ctx.ui.notify(`[remote-pi] Daemon started: id=${result.id}`, "info");
   } catch (err) {
     if (err instanceof SupervisorOfflineError) {
@@ -5334,7 +5334,7 @@ export function _routeClientMessageFrom(
         try {
           const resolvedCwd = assertAllowedPath(msg.cwd, getAllowedRoots());
           const { id } = addDaemonInstance(resolvedCwd, msg.name);
-          await callSupervisor({ op: "start", id });
+          await callSupervisor({ op: "start", id, fresh: true });
           sender.send({
             type: "action_ok",
             in_reply_to: msg.id,

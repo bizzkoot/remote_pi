@@ -10,7 +10,7 @@ sealed class HomeState {
 
 /// Plan-38 Fase 3 — which presence slice of the Home list is shown.
 /// Pure view filter over the existing (peer → room) list; the tabs never
-/// reload or regroup data. Default is [online] (see [HomeList.filter]).
+/// reload or regroup data. Default is [all] (see [HomeList.filter]).
 ///
 ///   - [all]     — every known session (live + cached/offline).
 ///   - [online]  — only sessions live on the relay right now.
@@ -71,14 +71,14 @@ class HomeList extends HomeState {
 
   /// Plan-38 Fase 3 — the selected presence tab. Part of the immutable
   /// state (per the `ViewModel<T>` pattern) so the choice is reactive and
-  /// survives presence/rooms/status re-emits. Default [HomeFilter.online].
+  /// survives presence/rooms/status re-emits. Default [HomeFilter.all].
   final HomeFilter filter;
 
   const HomeList({
     required this.peers,
     this.statusByEpk = const {},
     this.roomsByPeer = const {},
-    this.filter = HomeFilter.online,
+    this.filter = HomeFilter.all,
   });
 
   HomeList copyWith({
@@ -244,12 +244,25 @@ class HomeProject {
           a,
         ).toLowerCase().compareTo(sessionLabel(b).toLowerCase());
       });
+      if (isLive != null) {
+        final hasLive = p.sessions.any(
+          (r) => isLive(p.peer.remoteEpk, r.roomId),
+        );
+        if (hasLive) {
+          p.sessions.removeWhere((r) => !isLive(p.peer.remoteEpk, r.roomId));
+        }
+      }
     }
     projects.sort((a, b) {
       final peerCmp = HomeList._peerLabel(
         a.peer,
       ).toLowerCase().compareTo(HomeList._peerLabel(b.peer).toLowerCase());
       if (peerCmp != 0) return peerCmp;
+      if (isLive != null) {
+        final aLive = a.sessions.any((r) => isLive(a.peer.remoteEpk, r.roomId));
+        final bLive = b.sessions.any((r) => isLive(b.peer.remoteEpk, r.roomId));
+        if (aLive != bLive) return aLive ? -1 : 1;
+      }
       return a.displayName.toLowerCase().compareTo(
         b.displayName.toLowerCase(),
       );

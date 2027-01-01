@@ -61,6 +61,16 @@ describe("loadLocalConfig — file vs REMOTE_PI_DIRECT_CONFIG", () => {
     expect(loadLocalConfig(cwd)).toEqual({ agent_name: "fromfile" });
   });
 
+  test("inline env keeps the supervisor's #N instance name", () => {
+    process.env[ENV] = JSON.stringify({ agent_name: "kommuai#2", auto_start_relay: true });
+    expect(loadLocalConfig(cwd)).toEqual({ agent_name: "kommuai#2", auto_start_relay: true });
+  });
+
+  test("on-disk file still migrates a frozen #N name", () => {
+    writeFileConfig(cwd, { agent_name: "kommuai#2" });
+    expect(loadLocalConfig(cwd)).toEqual({ agent_name: "kommuai" });
+  });
+
   test("only known fields are surfaced (unknown keys dropped)", () => {
     process.env[ENV] = JSON.stringify({ agent_name: "a", auto_start_relay: true, session_name: "x", junk: 1 });
     expect(loadLocalConfig(cwd)).toEqual({ agent_name: "a", auto_start_relay: true });

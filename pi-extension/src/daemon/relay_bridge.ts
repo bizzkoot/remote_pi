@@ -21,7 +21,7 @@ export const SUPERVISOR_ROOM_ID = "__supervisor__";
 const RECONNECT_BACKOFFS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 
 export interface SupervisorRelayCallbacks {
-  startDaemon(id: string): void;
+  startDaemon(id: string, fresh?: boolean): void;
   unregisterDaemon(id: string): void | Promise<void>;
 }
 
@@ -198,7 +198,7 @@ export class SupervisorRelayBridge {
           }
           const resolvedCwd = assertAllowedPath(msg.cwd, getAllowedRoots());
           const { id } = addDaemonInstance(resolvedCwd, msg.name);
-          this.callbacks.startDaemon(id);
+          this.callbacks.startDaemon(id, true);
           send({
             type: "action_ok",
             in_reply_to: msg.id,

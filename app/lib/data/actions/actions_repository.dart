@@ -380,7 +380,10 @@ class ActionsRepository extends Repository implements IActionsRepository {
 
   @override
   Future<void> closeSession(String cwd) async {
-    await _dispatch<void>((id) => SessionClose(id: id, cwd: cwd));
+    await _dispatchOnLiveRoom<void>(
+      (id) => SessionClose(id: id, cwd: cwd),
+      preferSupervisor: true,
+    );
   }
 
   @override

@@ -364,7 +364,12 @@ void main() {
       // Counts are independent of the selected tab.
       expect(vm.counts, (all: 2, online: 1, offline: 1));
 
-      // Default tab is Online → only the live room is visible.
+      // Default tab is All → both rooms are visible.
+      expect((vm.state as HomeList).filter, HomeFilter.all);
+      expect(vm.visibleItems.map((i) => i.room.roomId).toList(), ['r1', 'r2']);
+
+      // Online → only the live room.
+      vm.setFilter(HomeFilter.online);
       expect((vm.state as HomeList).filter, HomeFilter.online);
       expect(vm.visibleItems.map((i) => i.room.roomId).toList(), ['r1']);
 
@@ -372,10 +377,6 @@ void main() {
       vm.setFilter(HomeFilter.offline);
       expect((vm.state as HomeList).filter, HomeFilter.offline);
       expect(vm.visibleItems.map((i) => i.room.roomId).toList(), ['r2']);
-
-      // All → both (sorted), and the counts are unchanged.
-      vm.setFilter(HomeFilter.all);
-      expect(vm.visibleItems.map((i) => i.room.roomId).toList(), ['r1', 'r2']);
       expect(vm.counts, (all: 2, online: 1, offline: 1));
 
       vm.dispose();
@@ -450,11 +451,11 @@ void main() {
         final vm = HomeViewModel(storage, prefs, _conn(storage: storage));
         await Future<void>.delayed(Duration.zero);
 
-        expect((vm.state as HomeList).filter, HomeFilter.online);
+        expect((vm.state as HomeList).filter, HomeFilter.all);
         var notifies = 0;
         vm.addListener(() => notifies++);
 
-        vm.setFilter(HomeFilter.online); // same tab → no emit
+        vm.setFilter(HomeFilter.all); // same tab → no emit
         expect(notifies, 0);
 
         vm.setFilter(HomeFilter.offline); // changed → one emit

@@ -136,7 +136,7 @@ export class Supervisor {
 
   constructor(private readonly opts: SupervisorOptions) {
     this.relayBridge = new SupervisorRelayBridge({
-      startDaemon: (id) => { this._opStart(id); },
+      startDaemon: (id, fresh) => { this._opStart(id, fresh); },
       unregisterDaemon: async (id) => { await this._opUnregister(id); },
     });
   }
@@ -245,7 +245,7 @@ export class Supervisor {
       case "list":         return { ok: true, data: { daemons: this._listInfo() } };
       case "status":       return { ok: true, data: { daemons: this._listInfo() } };
       case "start_all":    return this._opStartAll();
-      case "start":        return this._opStart(req.id);
+      case "start":        return this._opStart(req.id, req.fresh);
       case "stop_all":     return this._opStopAll();
       case "stop":         return this._opStop(req.id);
       case "restart_all":  return this._opRestartAll();
@@ -308,14 +308,14 @@ export class Supervisor {
    *  running returns `started: false`. Unknown id → ok:false. This is what
    *  `/remote-pi create` calls so a freshly-registered folder boots its Pi
    *  immediately instead of waiting for the next supervisor restart. */
-  private _opStart(id: string): ControlReply<unknown> {
+  private _opStart(id: string, fresh?: boolean): ControlReply<unknown> {
     const entry = listDaemons().find((d) => d.id === id);
     if (!entry) return { ok: false, error: `no daemon with id ${id}` };
     const slot = this.children.get(id);
     if (slot && slot.child.state === "running") {
       return { ok: true, data: { id, state: slot.child.state, started: false } };
     }
-    this._spawnEntry(entry.id, entry.cwd, entry.name);
+    this._spawnEntry(entry.id, entry.cwd, entry.name, fresh);
     const state = this.children.get(id)?.child.state ?? "starting";
     return { ok: true, data: { id, state, started: true } };
   }
@@ -593,7 +593,7 @@ export class Supervisor {
     }
   }
 
-  private _spawnEntry(id: string, cwd: string, name?: string): void {
+  private _spawnEntry(id: string, cwd: string, name?: string, fresh?: boolean): void {
     // Clean up any prior slot (e.g. crashed + waiting for backoff).
     const existing = this.children.get(id);
     if (existing) {
@@ -616,6 +616,7 @@ export class Supervisor {
       config,
     };
     if (this.opts.piBin !== undefined) childOpts.piBin = this.opts.piBin;
+    if (fresh) childOpts.fresh = true;
     const child = new RpcChild(childOpts);
     const slot: ChildSlot = { id, cwd, child, restartTimer: null, restartAttempt: 0 };
     this.children.set(id, slot);

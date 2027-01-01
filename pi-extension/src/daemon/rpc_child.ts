@@ -43,6 +43,10 @@ export interface RpcChildOptions {
    * when omitted.
    */
   config?: LocalConfig;
+  /** When true, the first spawn omits `--continue` so the daemon starts a
+   *  fresh session instead of resuming the folder's previous history.
+   *  Subsequent restarts revert to `--continue`. */
+  fresh?: boolean;
 }
 
 export interface RpcChildExitEvent {
@@ -244,6 +248,7 @@ export class RpcChild extends EventEmitter {
 
   constructor(private readonly opts: RpcChildOptions) {
     super();
+    this.forceFreshSessionOnNextSpawn = opts.fresh === true;
   }
 
   get state(): DaemonState { return this._state; }

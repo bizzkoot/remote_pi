@@ -33,7 +33,7 @@ export type ControlRequest =
   | { op: "list" }
   | { op: "status" }
   | { op: "start_all" }
-  | { op: "start"; id: string }
+  | { op: "start"; id: string; fresh?: boolean }
   | { op: "stop_all" }
   | { op: "stop"; id: string }
   | { op: "restart_all" }

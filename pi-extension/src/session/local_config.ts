@@ -80,7 +80,7 @@ export function migrateAgentName(raw: string): string | undefined {
  * from pre-refactor configs is silently dropped — the local UDS mesh is now
  * always a single fixed session, so the field has no meaning.
  */
-function parseLocalConfig(raw: string): LocalConfig | null {
+function parseLocalConfig(raw: string, migrateName = true): LocalConfig | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw) as unknown;
@@ -92,8 +92,12 @@ function parseLocalConfig(raw: string): LocalConfig | null {
   const cfg: LocalConfig = {};
   if (typeof src["agent_name"] === "string") {
     // Migrate on read (plan/38 decision E): strip a frozen `#N` and the legacy
-    // `parent/folder` shape so neither fossilizes as an explicit name.
-    const migrated = migrateAgentName(src["agent_name"]);
+    // `parent/folder` shape so neither fossilizes as an explicit name. Skip for
+    // the supervisor's inline config — its `#N` is the daemon's assigned
+    // instance name and must survive.
+    const migrated = migrateName
+      ? migrateAgentName(src["agent_name"])
+      : src["agent_name"].trim() || undefined;
     if (migrated) cfg.agent_name = migrated;
   }
   if (typeof src["auto_start_relay"] === "boolean") cfg.auto_start_relay = src["auto_start_relay"];
@@ -104,7 +108,7 @@ function parseLocalConfig(raw: string): LocalConfig | null {
 function directConfig(): LocalConfig | null {
   const raw = process.env[DIRECT_CONFIG_ENV];
   if (!raw || raw.trim().length === 0) return null;
-  return parseLocalConfig(raw);
+  return parseLocalConfig(raw, false);
 }
 
 /**

@@ -145,7 +145,7 @@ void main() {
       expect(proj.sessions.map((r) => r.roomId).toSet(), {'r1', 'r2'});
     });
 
-    test('sessions inside a project sort live first, then most recent', () {
+    test('hides offline sessions in a project when at least one is live', () {
       final projects = HomeProject.group([
         HomeItem(
           peer: _peer('A'),
@@ -158,7 +158,24 @@ void main() {
       ], isLive: (_, roomId) => roomId == 'live_old');
       expect(
         projects.single.sessions.map((r) => r.roomId).toList(),
-        ['live_old', 'newer'],
+        ['live_old'],
+      );
+    });
+
+    test('keeps offline sessions in a project when none are live', () {
+      final projects = HomeProject.group([
+        HomeItem(
+          peer: _peer('A'),
+          room: const RoomInfo(roomId: 'old', startedAt: 1, cwd: '/x/proj'),
+        ),
+        HomeItem(
+          peer: _peer('A'),
+          room: const RoomInfo(roomId: 'newer', startedAt: 9, cwd: '/x/proj'),
+        ),
+      ], isLive: (_, _) => false);
+      expect(
+        projects.single.sessions.map((r) => r.roomId).toList(),
+        ['newer', 'old'],
       );
     });
 

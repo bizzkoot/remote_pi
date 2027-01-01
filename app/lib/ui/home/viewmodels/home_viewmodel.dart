@@ -98,7 +98,7 @@ class HomeViewModel extends ViewModel<HomeState> {
     // filter, so reloading after a storage notify (every room persist fires
     // one) used to yank the user back to Online within a second.
     final current = state;
-    final filter = current is HomeList ? current.filter : HomeFilter.online;
+    final filter = current is HomeList ? current.filter : HomeFilter.all;
     emit(
       HomeList(
         peers: peers,
