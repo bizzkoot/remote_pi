@@ -260,28 +260,9 @@ class _SlashCommandsSheetBodyState extends State<SlashCommandsSheetBody> {
                             Divider(color: colors.border, height: 1),
                         itemBuilder: (_, i) {
                           final s = sessions[i];
-                          return ListTile(
-                            dense: true,
-                            title: Text(
-                              s.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: kMonoFamily,
-                                fontSize: 12,
-                                color: colors.text,
-                              ),
-                            ),
-                            subtitle: Text(
-                              s.path,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: kMonoFamily,
-                                fontSize: 10,
-                                color: colors.muted,
-                              ),
-                            ),
+                          return _ResumeSessionTile(
+                            title: s.title,
+                            subtitle: _formatSessionTimestamp(s.updatedAt),
                             onTap: () {
                               Navigator.of(sheetCtx).pop();
                               unawaited(
@@ -672,6 +653,122 @@ class _SlashCommandsSheetBodyState extends State<SlashCommandsSheetBody> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+String _formatSessionTimestamp(int epochMs) {
+  if (epochMs <= 0) return '';
+  final dt = DateTime.fromMillisecondsSinceEpoch(epochMs).toLocal();
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(dt.year, dt.month, dt.day);
+  final diffDays = today.difference(day).inDays;
+  final hh = dt.hour.toString().padLeft(2, '0');
+  final mm = dt.minute.toString().padLeft(2, '0');
+  if (diffDays == 0) return 'Today · $hh:$mm';
+  if (diffDays == 1) return 'Yesterday · $hh:$mm';
+  const months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+  final mon = months[dt.month - 1];
+  if (dt.year == now.year) return '$mon ${dt.day} · $hh:$mm';
+  return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} · $hh:$mm';
+}
+
+class _ResumeSessionTile extends StatefulWidget {
+  const _ResumeSessionTile({
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  State<_ResumeSessionTile> createState() => _ResumeSessionTileState();
+}
+
+class _ResumeSessionTileState extends State<_ResumeSessionTile> {
+  final _scrollCtrl = ScrollController();
+  bool _holding = false;
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _startScroll() {
+    setState(() => _holding = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_holding || !_scrollCtrl.hasClients) return;
+      final max = _scrollCtrl.position.maxScrollExtent;
+      if (max <= 0) return;
+      final ms = (max * 16).clamp(800, 6000).toInt();
+      _scrollCtrl.animateTo(
+        max,
+        duration: Duration(milliseconds: ms),
+        curve: Curves.linear,
+      );
+    });
+  }
+
+  void _stopScroll() {
+    if (!_holding) return;
+    setState(() => _holding = false);
+    if (_scrollCtrl.hasClients && _scrollCtrl.offset > 0) {
+      _scrollCtrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final titleStyle = TextStyle(
+      fontFamily: kMonoFamily,
+      fontSize: 12,
+      color: colors.text,
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPressStart: (_) => _startScroll(),
+      onLongPressEnd: (_) => _stopScroll(),
+      onLongPressCancel: _stopScroll,
+      child: ListTile(
+        dense: true,
+        title: _holding
+            ? SingleChildScrollView(
+                controller: _scrollCtrl,
+                scrollDirection: Axis.horizontal,
+                physics: const NeverScrollableScrollPhysics(),
+                child: Text(widget.title, maxLines: 1, style: titleStyle),
+              )
+            : Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
+              ),
+        subtitle: Text(
+          widget.subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: kMonoFamily,
+            fontSize: 10,
+            color: colors.muted,
+          ),
+        ),
+        onTap: widget.onTap,
       ),
     );
   }

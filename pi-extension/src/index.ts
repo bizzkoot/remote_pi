@@ -5181,7 +5181,6 @@ export function _routeClientMessageFrom(
       const candidates = [
         ...(activeSessionDir ? [activeSessionDir] : []),
         join(cwd, ".pi", "sessions"),
-        join(homedir(), ".pi", "agent", "sessions"),
       ];
       const scanDir = (dir: string, depth: number): void => {
         if (depth > 2 || !existsSync(dir)) return;
@@ -5205,7 +5204,7 @@ export function _routeClientMessageFrom(
             scanDir(fullPath, depth + 1);
             continue;
           }
-          if (!name.endsWith(".jsonl") || seen.has(fullPath)) continue;
+          if (!name.endsWith(".jsonl") || name.includes("_transcript") || seen.has(fullPath)) continue;
           let st;
           try {
             st = statSync(fullPath);
@@ -5214,9 +5213,70 @@ export function _routeClientMessageFrom(
           }
           if (!st.isFile()) continue;
           seen.add(fullPath);
+          let title = name.replace(/\.jsonl$/, "");
+          let skipOtherProject = false;
+          try {
+            // Read the full file (line 11 is often a large >64KB system prompt
+            // message, so slicing the head cuts off before the first user msg).
+            const raw = readFileSync(fullPath, "utf8");
+            let sessionCwd: string | undefined;
+            let projectName: string | undefined;
+            let sessionName: string | undefined;
+            let firstUser: string | undefined;
+            for (const line of raw.split("\n")) {
+              if (!line.trim()) continue;
+              if (line.includes('"role":"system"')) continue;
+              let entry: Record<string, unknown>;
+              try {
+                entry = JSON.parse(line) as Record<string, unknown>;
+              } catch {
+                continue;
+              }
+              if (!sessionCwd && entry.type === "session" && typeof entry.cwd === "string" && entry.cwd.trim()) {
+                sessionCwd = entry.cwd.trim();
+                const normSession = sessionCwd.replace(/\/+$/, "");
+                const normCurrent = cwd.replace(/\/+$/, "");
+                if (normSession !== normCurrent) {
+                  skipOtherProject = true;
+                  break;
+                }
+                const segs = normSession.split("/").filter(Boolean);
+                if (segs.length > 0) projectName = segs[segs.length - 1];
+              }
+              if (entry.type === "session_info" && typeof entry.name === "string" && entry.name.trim()) {
+                sessionName = entry.name.trim();
+              }
+              if (!firstUser && entry.type === "message") {
+                const msg = entry.message as { role?: string; content?: unknown } | undefined;
+                if (msg?.role === "user") {
+                  let text = "";
+                  if (typeof msg.content === "string") {
+                    text = msg.content;
+                  } else if (Array.isArray(msg.content)) {
+                    text = msg.content
+                      .map((p) => (p && typeof p === "object" && (p as { type?: string }).type === "text" && typeof (p as { text?: unknown }).text === "string" ? (p as { text: string }).text : ""))
+                      .join(" ");
+                  }
+                  const collapsed = text.replace(/\s+/g, " ").trim();
+                  if (collapsed) {
+                    firstUser = collapsed.length > 200 ? `${collapsed.slice(0, 197)}...` : collapsed;
+                  }
+                }
+              }
+              if (projectName && firstUser) break;
+            }
+            if (firstUser) {
+              title = firstUser;
+            } else if (sessionName && sessionName !== projectName) {
+              title = sessionName;
+            }
+          } catch {
+            // Keep filename fallback
+          }
+          if (skipOtherProject) continue;
           sessions.push({
             path: fullPath,
-            title: name.replace(/\.jsonl$/, ""),
+            title,
             updated_at: Math.round(st.mtimeMs),
           });
         }
