@@ -248,7 +248,6 @@ export async function handleModelSet(
   reg: ActionModelRegistry,
   sender: ActionReplySender,
   msg: ModelSetMsg,
-  onPersist?: (provider: string, modelId: string) => void,
 ): Promise<void> {
   await runAsync(sender, msg, "model_set", async () => {
     // Prefer Pi's LIVE session registry when available so the app sees models
@@ -261,15 +260,10 @@ export async function handleModelSet(
     if (!model) {
       throw new Error(`model "${msg.provider}/${msg.model_id}" not in registry`);
     }
+    // Session-only, matching `/model` in the TUI: `pi.setModel` records the
+    // change in session history and does NOT touch defaultProvider/defaultModel.
     const success = await pi.setModel(model);
     if (!success) throw new Error("no auth configured for this model");
-    // `pi.setModel` only sets the LIVE model — it does NOT persist. Without
-    // this, a model picked from the app reverts to the saved default on the
-    // next Pi/daemon restart (the TUI persists because AgentSession.setModel
-    // writes the default; this path doesn't). `onPersist` writes the new
-    // default so the app's choice survives. Best-effort — the caller's writer
-    // must not throw, so a failed settings write never fails the model change.
-    onPersist?.(model.provider, model.id);
   });
 }
 
